@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { Copy, FileText, MessageCircle, QrCode, Share2 } from "lucide-react";
+import { FileText, MessageCircle, QrCode, Share2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -11,10 +11,11 @@ import { db } from "@/lib/db-local";
 import { contaDoCliente, FORMAS, type Venda } from "@/lib/dominio";
 import { combina, dataCurta, dataHora, dia, hora, qtd, reais, whatsapp } from "@/lib/formato";
 import { cancelarVenda } from "@/lib/operacoes";
-import { codigoPix, matrizQr } from "@/lib/pix";
+import { codigoPix } from "@/lib/pix";
 import { abatidoPorAvulsos, mandarRecibo, textoDoRecibo, type Recibo } from "@/lib/recibo";
 import { abrirGaveta, ir, type Rota } from "@/lib/rota";
 import { cn } from "@/lib/utils";
+import { QrPix } from "../qr-pix";
 import { Busca, Cabecalho, Gaveta, Lista, Vazio } from "../comuns";
 
 const PAGINA = 60;
@@ -175,20 +176,6 @@ function MandarRecibo({ recibo, destaque }: { recibo: Recibo; destaque: boolean 
       <Button variant="secondary" asChild>
         <a href={`https://wa.me/${whatsapp(recibo.cliente?.telefone ?? null) ?? ""}?text=${encodeURIComponent(textoDoRecibo(recibo, configuracao))}`} target="_blank" rel="noreferrer"><MessageCircle /> Só o texto</a>
       </Button>
-    </div>
-  );
-}
-
-function QrPix({ codigo }: { codigo: string }) {
-  const { lado, escuro } = matrizQr(codigo);
-  let caminho = "";
-  for (let l = 0; l < lado; l++) for (let c = 0; c < lado; c++) if (escuro(l, c)) caminho += `M${c + 4} ${l + 4}h1v1h-1z`;
-  return (
-    <div className="grid gap-4">
-      <svg viewBox={`0 0 ${lado + 8} ${lado + 8}`} role="img" aria-label="QR Code do Pix" shapeRendering="crispEdges" className="mx-auto w-full max-w-80 bg-white">
-        <path d={caminho} fill="#000" />
-      </svg>
-      <Button size="lg" onClick={() => navigator.clipboard.writeText(codigo).then(() => toast.success("Código copiado. Cole na conversa do cliente."), () => toast.error("Não foi possível copiar."))}><Copy /> Copiar Pix copia e cola</Button>
     </div>
   );
 }

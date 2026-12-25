@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { ChevronRight, Trash2, UserPlus } from "lucide-react";
+import { ChevronRight, QrCode, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,8 +13,10 @@ import { db } from "@/lib/db-local";
 import { contaDoCliente, fecharConta, FORMAS, totalItem, type Forma, type Produto } from "@/lib/dominio";
 import { combina, dia, diaMais, lerQuantidade, qtd, reais, textoQuantidade } from "@/lib/formato";
 import { registrarVenda } from "@/lib/operacoes";
+import { codigoPix } from "@/lib/pix";
 import { abrirGaveta, fecharGaveta, ir, useRota } from "@/lib/rota";
 import { cn } from "@/lib/utils";
+import { QrPix } from "../qr-pix";
 import { Busca, Cabecalho, Campo, CampoDinheiro, ESTILO_FORMA, Gaveta, Lista, Vazio } from "../comuns";
 
 const PRAZOS = [15, 30, 60, 90];
@@ -23,7 +25,10 @@ export function Pedido() {
   const carrinho = useCarrinho();
   const rota = useRota();
   const [recebido, setRecebido] = useState<Partial<Record<Forma, number>>>({});
-  const { formas, prazoFiadoDias } = useConfiguracao();
+  const configuracao = useConfiguracao();
+  const { formas, prazoFiadoDias } = configuracao;
+  // Só identifica o Pix no extrato do banco; o número que vale é dado ao gravar.
+  const proximoNumero = useLiveQuery(async () => ((await db.vendas.orderBy("numero").last())?.numero ?? 0) + 1, []);
   const [vencimentoEscolhido, setVencimento] = useState<string>();
   const vencimento = vencimentoEscolhido ?? (prazoFiadoDias ? diaMais(prazoFiadoDias) : "");
   const [observacao, setObservacao] = useState("");
@@ -50,6 +55,7 @@ export function Pedido() {
   const subtotal = carrinho.itens.reduce((s, i) => s + totalItem(i.precoCentavos, i.quantidade), 0);
   const total = Math.max(0, subtotal - carrinho.descontoCentavos);
   const conta = fecharConta(total, recebido);
+  const pix = conta.ok && proximoNumero ? codigoPix(configuracao, recebido.pix ?? 0, proximoNumero) : null;
   const editando = rota.g === "item" ? carrinho.itens.find((i) => i.produtoId === rota.produto) : undefined;
   const produtoEditado = editando && produtos.get(editando.produtoId);
 
@@ -134,6 +140,7 @@ export function Pedido() {
               {(id) => <CampoDinheiro id={id} valor={recebido[f] ?? 0} onValor={(v) => setRecebido((r) => ({ ...r, [f]: v }))} />}
             </Campo>
           ))}
+          {pix && <Button variant="outline" className="border-input bg-card" onClick={() => abrirGaveta("pix")}><QrCode /> Mostrar QR Code de {reais(recebido.pix ?? 0)}</Button>}
           {!conta.ok && <p role="alert" className="font-medium text-destructive">Passa do total em {reais(conta.excesso)}. Só dinheiro pode ter troco.</p>}
           {conta.ok && conta.troco > 0 && <p className="text-lg font-semibold text-pago">Troco: {reais(conta.troco)}</p>}
         </section>
@@ -170,6 +177,7 @@ export function Pedido() {
       </div>
 
       <Gaveta nome="cliente" titulo="Cliente do pedido"><EscolherCliente temCliente={!!cliente} /></Gaveta>
+      {pix && <Gaveta nome="pix" titulo={`Pix de ${reais(recebido.pix ?? 0)}`} descricao="Confira no seu banco se caiu antes de finalizar a venda."><QrPix codigo={pix} /></Gaveta>}
       <Gaveta nome="desconto" titulo="Desconto" descricao={`Sobre ${reais(subtotal)}`}><Desconto subtotal={subtotal} /></Gaveta>
       <Gaveta nome="item" titulo={produtoEditado?.nome ?? "Item"}>
         {editando && produtoEditado && <EditarItem item={editando} produto={produtoEditado} />}
