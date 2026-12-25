@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { FileText, MessageCircle, Share2 } from "lucide-react";
+import { Copy, FileText, MessageCircle, QrCode, Share2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -11,10 +11,11 @@ import { db } from "@/lib/db-local";
 import { contaDoCliente, FORMAS, type Venda } from "@/lib/dominio";
 import { combina, dataCurta, dataHora, dia, hora, qtd, reais, whatsapp } from "@/lib/formato";
 import { cancelarVenda } from "@/lib/operacoes";
+import { codigoPix, matrizQr } from "@/lib/pix";
 import { abatidoPorAvulsos, mandarRecibo, textoDoRecibo, type Recibo } from "@/lib/recibo";
-import { ir, type Rota } from "@/lib/rota";
+import { abrirGaveta, ir, type Rota } from "@/lib/rota";
 import { cn } from "@/lib/utils";
-import { Busca, Cabecalho, Lista, Vazio } from "../comuns";
+import { Busca, Cabecalho, Gaveta, Lista, Vazio } from "../comuns";
 
 const PAGINA = 60;
 
@@ -67,6 +68,7 @@ export function ListaVendas() {
 }
 
 export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
+  const configuracao = useConfiguracao();
   const recibo = useLiveQuery(async (): Promise<Recibo | null> => {
     const venda = await db.vendas.get(id ?? "");
     if (!venda) return null;
@@ -85,6 +87,7 @@ export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
   const volta: Rota = nova ? {} : { tela: "vendas" };
   if (!recibo) return <><Cabecalho titulo="Venda" volta={volta} />{recibo === null && <p className="px-4">Esta venda não está neste celular.</p>}</>;
   const { venda, itens, pagamentos, cliente, fiado } = recibo;
+  const pix = codigoPix(configuracao, fiado, venda.numero);
   const outrosPagamentos = abatidoPorAvulsos(recibo);
 
   return (
@@ -123,6 +126,7 @@ export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
             <span className="font-placa text-3xl font-bold">{reais(fiado)}</span>
           </button>
         )}
+        {pix && <Button size="lg" variant="outline" onClick={() => abrirGaveta("pix")}><QrCode /> Mostrar QR Code do Pix</Button>}
         {nova && <Button size="lg" onClick={() => ir({}, { trocar: true })}>Nova venda</Button>}
         {!venda.canceladaEm && <MandarRecibo recibo={recibo} destaque={!nova} />}
         {!venda.canceladaEm && (
@@ -141,6 +145,7 @@ export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
           </AlertDialog>
         )}
       </div>
+      {pix && <Gaveta nome="pix" titulo={`Pix de ${reais(fiado)}`} descricao="Confira no seu banco se caiu e registre em Receber, na conta do cliente."><QrPix codigo={pix} /></Gaveta>}
     </>
   );
 }
@@ -170,6 +175,20 @@ function MandarRecibo({ recibo, destaque }: { recibo: Recibo; destaque: boolean 
       <Button variant="secondary" asChild>
         <a href={`https://wa.me/${whatsapp(recibo.cliente?.telefone ?? null) ?? ""}?text=${encodeURIComponent(textoDoRecibo(recibo, configuracao))}`} target="_blank" rel="noreferrer"><MessageCircle /> Só o texto</a>
       </Button>
+    </div>
+  );
+}
+
+function QrPix({ codigo }: { codigo: string }) {
+  const { lado, escuro } = matrizQr(codigo);
+  let caminho = "";
+  for (let l = 0; l < lado; l++) for (let c = 0; c < lado; c++) if (escuro(l, c)) caminho += `M${c + 4} ${l + 4}h1v1h-1z`;
+  return (
+    <div className="grid gap-4">
+      <svg viewBox={`0 0 ${lado + 8} ${lado + 8}`} role="img" aria-label="QR Code do Pix" shapeRendering="crispEdges" className="mx-auto w-full max-w-80 bg-white">
+        <path d={caminho} fill="#000" />
+      </svg>
+      <Button size="lg" onClick={() => navigator.clipboard.writeText(codigo).then(() => toast.success("Código copiado. Cole na conversa do cliente."), () => toast.error("Não foi possível copiar."))}><Copy /> Copiar Pix copia e cola</Button>
     </div>
   );
 }

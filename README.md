@@ -37,6 +37,7 @@ O banco não tem backup próprio: agende um no Dokploy.
 - **Estoque e fiado são somas**, nunca um número gravado: estoque é a soma de `movimentos`; fiado é vendas menos pagamentos. Por isso dois aparelhos não se sobrescrevem.
 - **Fotos** ficam na tabela `imagens` do Postgres, então entram no mesmo backup. O aparelho as reduz para JPEG de até 800 px, guarda uma cópia para uso offline e envia por `/api/imagens/:id` depois dos dados.
 - **Configurações** (nome, logo, Pix, prazo do fiado, formas aceitas) são uma linha só em `configuracoes`, sincronizada como as outras tabelas. A senha não fica nelas: é a variável `APP_SENHA`.
+- **Pix** (`src/lib/pix.ts`) é um código estático montado no aparelho, sem integração com banco. O pagamento não dá baixa sozinho no fiado.
 - **Nada é apagado.** Venda é cancelada, recebimento é anulado, produto e cliente são desativados.
 - **Dinheiro em centavos, quantidade em milésimos**, sempre inteiros.
 - **Uma página só.** A tela fica no endereço (`/?tela=clientes`), então o service worker guarda um HTML e nenhuma navegação depende da rede.

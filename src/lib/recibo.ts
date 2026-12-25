@@ -1,5 +1,6 @@
 import { FORMAS, type Cliente, type Configuracao, type Item, type Pagamento, type Venda } from "./dominio";
 import { db } from "./db-local";
+import { codigoPix, matrizQr } from "./pix";
 import { dataCurta, dataHora, qtd, reais } from "./formato";
 
 export type Recibo = { venda: Venda; itens: Item[]; pagamentos: Pagamento[]; cliente: Cliente | null; fiado: number };
@@ -11,7 +12,7 @@ export const abatidoPorAvulsos = ({ venda, pagamentos, fiado }: Recibo) =>
   venda.totalCentavos - pagamentos.reduce((s, p) => s + p.valorCentavos, 0) - fiado;
 
 /** O que o recibo usa das configurações. */
-export type Negocio = Pick<Configuracao, "nome" | "documento" | "telefone" | "chavePix" | "titularPix" | "mensagem" | "logoId">;
+export type Negocio = Pick<Configuracao, "nome" | "documento" | "telefone" | "chavePix" | "tipoChavePix" | "titularPix" | "mensagem" | "logoId">;
 export const linhaPix = (chave: string, titular: string | null) => `Pix para pagar: ${chave}${titular ? ` (${titular})` : ""}`;
 
 export function textoDoRecibo({ venda, itens, pagamentos, cliente, fiado }: Recibo, negocio: Negocio) {
@@ -183,6 +184,26 @@ function desenhar(ctx: CanvasRenderingContext2D, recibo: Recibo, negocio: Negoci
       fonte(42, 600);
       paragrafo(`Pix: ${negocio.chavePix}`, 54, undefined, COR.rosaTinta);
       if (negocio.titularPix) { fonte(38); paragrafo(negocio.titularPix, 48, undefined, COR.rosaTinta); }
+      const codigo = codigoPix(negocio, fiado, venda.numero);
+      if (codigo) {
+        const { lado, escuro } = matrizQr(codigo);
+        // Módulo inteiro em pixels, com a margem branca de 4 módulos que os leitores exigem.
+        const modulo = Math.floor(560 / (lado + 8));
+        const quadro = modulo * (lado + 8);
+        const x = Math.round((LARGURA - quadro) / 2);
+        y += 36;
+        ctx.fillStyle = COR.papel;
+        ctx.fillRect(x, y, quadro, quadro);
+        ctx.fillStyle = "#000000";
+        for (let l = 0; l < lado; l++)
+          for (let c = 0; c < lado; c++)
+            if (escuro(l, c)) ctx.fillRect(x + (c + 4) * modulo, y + (l + 4) * modulo, modulo, modulo);
+        y += quadro + 50;
+        fonte(38);
+        ctx.textAlign = "center";
+        ctx.fillStyle = COR.rosaTinta;
+        ctx.fillText(`QR Code do Pix, já com ${reais(fiado)}`, LARGURA / 2, y);
+      }
     }
     y += 48;
     novas.push({ y: topo, altura: y - topo, cor: COR.rosa });

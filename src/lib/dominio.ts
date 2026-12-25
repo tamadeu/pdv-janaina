@@ -100,6 +100,7 @@ export const esquemas = {
     telefone: texto,
     chavePix: texto,
     titularPix: texto,
+    tipoChavePix: z.enum(["celular", "cpf", "cnpj", "email", "aleatoria"]).nullable().default(null),
     mensagem: texto,
     logoId: z.uuid().nullable(),
     prazoFiadoDias: z.number().int().min(0).max(365),
@@ -123,7 +124,7 @@ export type Configuracao = Linhas["configuracoes"];
 /** Fixo, para que dois aparelhos editem a mesma linha mesmo criando-a offline. */
 export const ID_CONFIGURACAO = "c0f1a000-0000-4000-8000-000000000001";
 export const CONFIGURACAO_PADRAO: Omit<Configuracao, "id" | "criadoEm" | "atualizadoEm"> = {
-  nome: "Janaina", documento: null, telefone: null, chavePix: null, titularPix: null, mensagem: null,
+  nome: "Janaina", documento: null, telefone: null, chavePix: null, titularPix: null, tipoChavePix: null, mensagem: null,
   logoId: null, prazoFiadoDias: 30, formas: FORMAS_LISTA,
 };
 

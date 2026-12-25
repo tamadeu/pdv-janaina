@@ -99,6 +99,7 @@ export const configuracoes = pgTable("configuracoes", {
   telefone: text("telefone"),
   chavePix: text("chave_pix"),
   titularPix: text("titular_pix"),
+  tipoChavePix: text("tipo_chave_pix", { enum: ["celular", "cpf", "cnpj", "email", "aleatoria"] }),
   mensagem: text("mensagem"),
   logoId: uuid("logo_id"),
   prazoFiadoDias: integer("prazo_fiado_dias").notNull(),

@@ -5,10 +5,12 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { lerConfiguracao } from "@/lib/configuracao";
 import { FORMAS, type Forma } from "@/lib/dominio";
+import { deduzirTipo, normalizarChave, TIPOS_CHAVE, type TipoChave } from "@/lib/pix";
 import { salvarConfiguracao } from "@/lib/operacoes";
 import { voltar } from "@/lib/rota";
 import { Cabecalho, Campo, ESTILO_FORMA } from "../comuns";
@@ -32,6 +34,8 @@ function Formulario({ atual }: { atual: Dados }) {
     titularPix: atual.titularPix ?? "", mensagem: atual.mensagem ?? "", prazo: String(atual.prazoFiadoDias),
   });
   const [formas, setFormas] = useState<Forma[]>(atual.formas);
+  const [tipoEscolhido, setTipo] = useState<TipoChave | null>(atual.tipoChavePix ?? null);
+  const tipoChave = tipoEscolhido ?? deduzirTipo(f.chavePix);
   const [logoId, setLogoId] = useState(atual.logoId);
   const [logo, setLogo] = useState<ArrayBuffer>();
   const [gravando, setGravando] = useState(false);
@@ -44,11 +48,13 @@ function Formulario({ atual }: { atual: Dados }) {
     if (!Number.isInteger(prazoFiadoDias) || prazoFiadoDias < 0 || prazoFiadoDias > 365) return toast.error("O prazo do fiado vai de 0 a 365 dias.");
     if (!f.nome.trim()) return toast.error("Informe o nome que aparece no recibo.");
     if (!formas.length) return toast.error("Deixe pelo menos uma forma de pagamento.");
+    if (f.chavePix.trim() && !tipoChave) return toast.error("Escolha o tipo da chave Pix.");
+    if (f.chavePix.trim() && !normalizarChave(tipoChave!, f.chavePix)) return toast.error(`A chave Pix não é válida para ${TIPOS_CHAVE[tipoChave!]}. Confira os números.`);
     setGravando(true);
     try {
       await salvarConfiguracao({
         nome: f.nome.trim(), documento: limpo(f.documento), telefone: limpo(f.telefone), chavePix: limpo(f.chavePix), titularPix: limpo(f.titularPix),
-        mensagem: limpo(f.mensagem), logoId, prazoFiadoDias, formas: (Object.keys(FORMAS) as Forma[]).filter((x) => formas.includes(x)),
+        tipoChavePix: f.chavePix.trim() ? tipoChave : null, mensagem: limpo(f.mensagem), logoId, prazoFiadoDias, formas: (Object.keys(FORMAS) as Forma[]).filter((x) => formas.includes(x)),
       }, logo);
       toast.success("Configurações salvas.");
       voltar();
@@ -71,7 +77,13 @@ function Formulario({ atual }: { atual: Dados }) {
       </section>
       <section className="grid gap-4">
         <h2 className="text-xl font-bold">Pix</h2>
-        <Campo rotulo="Chave Pix" dica="Vai no recibo e no extrato de quem ficou devendo.">{(i) => <Input id={i} maxLength={140} autoCapitalize="none" autoCorrect="off" {...campo("chavePix")} />}</Campo>
+        <Campo rotulo="Chave Pix" dica="Vai no recibo, com QR Code, e no extrato de quem ficou devendo.">{(i) => <Input id={i} maxLength={140} autoCapitalize="none" autoCorrect="off" {...campo("chavePix")} />}</Campo>
+        <Campo rotulo="Tipo da chave">{(i) => (
+          <NativeSelect id={i} value={tipoChave ?? ""} onChange={(e) => setTipo((e.target.value || null) as TipoChave | null)}>
+            <NativeSelectOption value="">Escolha</NativeSelectOption>
+            {Object.entries(TIPOS_CHAVE).map(([k, nome]) => <NativeSelectOption key={k} value={k}>{nome}</NativeSelectOption>)}
+          </NativeSelect>
+        )}</Campo>
         <Campo rotulo="Nome do titular">{(i) => <Input id={i} maxLength={100} {...campo("titularPix")} />}</Campo>
       </section>
       <section className="grid gap-4">
