@@ -22,6 +22,8 @@ export const FORMAS = {
 } as const;
 export type Forma = keyof typeof FORMAS;
 
+const FORMAS_LISTA = Object.keys(FORMAS) as [Forma, ...Forma[]];
+
 export const UNIDADES = ["un", "cx", "sc", "kg", "g", "L", "ml", "m", "par", "dose"] as const;
 
 export const esquemas = {
@@ -85,16 +87,29 @@ export const esquemas = {
     ...base,
     clienteId: z.uuid().nullable(),
     vendaId: z.uuid().nullable(),
-    forma: z.enum(["dinheiro", "pix", "debito", "credito", "cheque"]),
+    forma: z.enum(FORMAS_LISTA),
     valorCentavos: centavos.min(1),
     observacao: texto,
     canceladoEm: instante.nullable(),
+  }),
+  // Uma linha só, sempre com ID_CONFIGURACAO.
+  configuracoes: z.object({
+    ...base,
+    nome: z.string().min(1).max(100),
+    documento: texto,
+    telefone: texto,
+    chavePix: texto,
+    titularPix: texto,
+    mensagem: texto,
+    logoId: z.uuid().nullable(),
+    prazoFiadoDias: z.number().int().min(0).max(365),
+    formas: z.array(z.enum(FORMAS_LISTA)).min(1).max(FORMAS_LISTA.length),
   }),
 };
 
 export type Tabela = keyof typeof esquemas;
 /** Pais antes dos filhos: é a ordem de gravação no Postgres, que tem chaves estrangeiras. */
-export const TABELAS: Tabela[] = ["produtos", "clientes", "vendas", "itens", "movimentos", "pagamentos"];
+export const TABELAS: Tabela[] = ["produtos", "clientes", "vendas", "itens", "movimentos", "pagamentos", "configuracoes"];
 
 export type Linhas = { [T in Tabela]: z.infer<(typeof esquemas)[T]> };
 export type Produto = Linhas["produtos"];
@@ -103,6 +118,14 @@ export type Venda = Linhas["vendas"];
 export type Item = Linhas["itens"];
 export type Movimento = Linhas["movimentos"];
 export type Pagamento = Linhas["pagamentos"];
+export type Configuracao = Linhas["configuracoes"];
+
+/** Fixo, para que dois aparelhos editem a mesma linha mesmo criando-a offline. */
+export const ID_CONFIGURACAO = "c0f1a000-0000-4000-8000-000000000001";
+export const CONFIGURACAO_PADRAO: Omit<Configuracao, "id" | "criadoEm" | "atualizadoEm"> = {
+  nome: "Janaina", documento: null, telefone: null, chavePix: null, titularPix: null, mensagem: null,
+  logoId: null, prazoFiadoDias: 30, formas: FORMAS_LISTA,
+};
 
 const LIMITE = 500;
 export const mudancasSchema = z.object({
@@ -112,6 +135,7 @@ export const mudancasSchema = z.object({
   itens: z.array(esquemas.itens).max(LIMITE).optional(),
   movimentos: z.array(esquemas.movimentos).max(LIMITE).optional(),
   pagamentos: z.array(esquemas.pagamentos).max(LIMITE).optional(),
+  configuracoes: z.array(esquemas.configuracoes).max(LIMITE).optional(),
 });
 export type Mudancas = { [T in Tabela]?: Linhas[T][] };
 export type RespostaSync = { cursor: number; mudancas: Mudancas; mais: boolean };

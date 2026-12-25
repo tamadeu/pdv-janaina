@@ -37,7 +37,7 @@ export function FotoProduto({ id, nome, className }: { id: string | null; nome?:
   return <Quadro url={id ? (urls.get(id) ?? lida) : null} nome={nome} className={className} />;
 }
 
-export function CampoFoto({ imagemId, foto, onFoto, onTirar }: { imagemId: string | null; foto?: ArrayBuffer; onFoto: (f: ArrayBuffer) => void; onTirar: () => void }) {
+export function CampoFoto({ rotulo = "Foto do produto", imagemId, foto, onFoto, onTirar }: { rotulo?: string; imagemId: string | null; foto?: ArrayBuffer; onFoto: (f: ArrayBuffer) => void; onTirar: () => void }) {
   const camera = useRef<HTMLInputElement>(null);
   const galeria = useRef<HTMLInputElement>(null);
   const [previa, setPrevia] = useState<string>();
@@ -62,7 +62,7 @@ export function CampoFoto({ imagemId, foto, onFoto, onTirar }: { imagemId: strin
 
   const tem = !!foto || !!imagemId;
   return (
-    <div role="group" aria-label="Foto do produto" className="flex items-center gap-4">
+    <div role="group" aria-label={rotulo} className="flex items-center gap-4">
       {foto ? <Quadro url={previa} className="size-32" /> : <FotoProduto id={imagemId} className="size-32" />}
       <div className="grid flex-1 gap-2">
         <Button type="button" variant="secondary" disabled={lendo} onClick={() => camera.current?.click()}><Camera /> Tirar foto</Button>

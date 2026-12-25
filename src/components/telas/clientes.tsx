@@ -10,10 +10,12 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { mudarCarrinho } from "@/lib/carrinho";
+import { useConfiguracao } from "@/lib/configuracao";
 import { db } from "@/lib/db-local";
 import { contaDoCliente, contasPorCliente, FORMAS, type Cliente, type Forma } from "@/lib/dominio";
 import { combina, dataCurta, dataHora, dia, reais, whatsapp } from "@/lib/formato";
 import { anularRecebimento, receberFiado, salvarCliente } from "@/lib/operacoes";
+import { linhaPix } from "@/lib/recibo";
 import { abrirGaveta, fecharGaveta, ir, voltar } from "@/lib/rota";
 import { cn } from "@/lib/utils";
 import { Busca, Cabecalho, Campo, CampoDinheiro, EscolherForma, Gaveta, Lista, Vazio } from "../comuns";
@@ -82,6 +84,7 @@ function Saldo({ saldo, vencido }: { saldo: number; vencido: number }) {
 }
 
 export function DetalheCliente({ id }: { id: string }) {
+  const { chavePix, titularPix } = useConfiguracao();
   const dados = useLiveQuery(async () => {
     const cliente = await db.clientes.get(id ?? "");
     if (!cliente) return null;
@@ -93,7 +96,7 @@ export function DetalheCliente({ id }: { id: string }) {
   if (!dados) return <><Cabecalho titulo="Cliente" volta={volta} />{dados === null && <p className="px-4">Este cliente não está neste celular.</p>}</>;
   const { cliente: c, conta, avulsos, vendas } = dados;
   const zap = whatsapp(c.telefone);
-  const cobranca = `Olá, ${c.nome.split(" ")[0]}! Sua conta comigo está em ${reais(conta.saldo)}.\n\n${conta.abertas.map((a) => `Pedido nº ${a.venda.numero}, de ${dataCurta(dia(new Date(a.venda.criadoEm)))}: ${reais(a.aberto)}${a.venda.vencimento ? ` (até ${dataCurta(a.venda.vencimento)})` : ""}`).join("\n")}`;
+  const cobranca = `Olá, ${c.nome.split(" ")[0]}! Sua conta comigo está em ${reais(conta.saldo)}.\n\n${conta.abertas.map((a) => `Pedido nº ${a.venda.numero}, de ${dataCurta(dia(new Date(a.venda.criadoEm)))}: ${reais(a.aberto)}${a.venda.vencimento ? ` (até ${dataCurta(a.venda.vencimento)})` : ""}`).join("\n")}${chavePix ? `\n\n${linhaPix(chavePix, titularPix)}` : ""}`;
   const fechadas = vendas.filter((v) => !conta.abertas.some((a) => a.venda.id === v.id)).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
 
   return (
@@ -194,7 +197,9 @@ const LinhaVenda = ({ id, titulo, detalhe, valor, alerta }: { id: string; titulo
 
 function Receber({ clienteId, saldo }: { clienteId: string; saldo: number }) {
   const [valor, setValor] = useState(Math.max(0, saldo));
-  const [forma, setForma] = useState<Forma>("pix");
+  const { formas } = useConfiguracao();
+  const [escolhida, setForma] = useState<Forma>();
+  const forma = escolhida ?? (formas.includes("pix") ? "pix" : formas[0]);
   const [gravando, setGravando] = useState(false);
   return (
     <form className="grid gap-4" onSubmit={async (e) => {

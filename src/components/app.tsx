@@ -14,6 +14,7 @@ import { ir, useRota } from "@/lib/rota";
 import { entrar, iniciarSync, sair, sincronizar, useEstadoSync } from "@/lib/sync";
 import { cn } from "@/lib/utils";
 import { Campo, Gaveta } from "./comuns";
+import { Configuracoes } from "./telas/configuracoes";
 import { DetalheCliente, FormCliente, ListaClientes } from "./telas/clientes";
 import { Pedido } from "./telas/pedido";
 import { DetalheProduto, FormProduto, ListaProdutos } from "./telas/produtos";
@@ -40,6 +41,7 @@ function Tela({ rota }: { rota: Record<string, string> }) {
     case "produtos": return <ListaProdutos />;
     case "produto": return <DetalheProduto id={rota.id} />;
     case "produto-form": return <FormProduto id={rota.id} />;
+    case "configuracoes": return <Configuracoes />;
     case "relatorios": return <Relatorios />;
     default: return <Vender />;
   }

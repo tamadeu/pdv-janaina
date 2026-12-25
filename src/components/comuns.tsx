@@ -7,6 +7,7 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useConfiguracao } from "@/lib/configuracao";
 import { contarPendentes } from "@/lib/db-local";
 import { FORMAS, type Forma } from "@/lib/dominio";
 import { abrirGaveta, fecharGaveta, useRota, voltar, type Rota } from "@/lib/rota";
@@ -35,7 +36,7 @@ export function PilulaSync() {
   );
 }
 
-export function Cabecalho({ titulo, volta, children }: { titulo: string; volta?: Rota; children?: React.ReactNode }) {
+export function Cabecalho({ titulo, volta, acao, children }: { titulo: string; volta?: Rota; acao?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <header className="sticky top-0 z-20 flex min-h-14 items-center gap-1 bg-background px-4 pt-[env(safe-area-inset-top)]">
       {volta && (
@@ -45,6 +46,7 @@ export function Cabecalho({ titulo, volta, children }: { titulo: string; volta?:
       )}
       <h1 className="min-w-0 flex-1 truncate text-2xl font-bold">{titulo}</h1>
       {children ?? <PilulaSync />}
+      {acao}
     </header>
   );
 }
@@ -106,10 +108,11 @@ export function Busca({ valor, onValor, dica }: { valor: string; onValor: (v: st
 }
 
 export function EscolherForma({ valor, onValor }: { valor: Forma; onValor: (f: Forma) => void }) {
+  const { formas } = useConfiguracao();
   return (
     <ToggleGroup type="single" spacing={2} variant="outline" value={valor} onValueChange={(v) => v && onValor(v as Forma)} className="w-full flex-wrap" aria-label="Forma de pagamento">
-      {Object.entries(FORMAS).map(([f, nome]) => (
-        <ToggleGroupItem key={f} value={f} className={ESTILO_FORMA}>{nome}</ToggleGroupItem>
+      {formas.map((f) => (
+        <ToggleGroupItem key={f} value={f} className={ESTILO_FORMA}>{FORMAS[f]}</ToggleGroupItem>
       ))}
     </ToggleGroup>
   );

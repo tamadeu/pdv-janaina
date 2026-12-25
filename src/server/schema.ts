@@ -91,3 +91,16 @@ export const pagamentos = pgTable("pagamentos", {
   observacao: text("observacao"),
   canceladoEm: instante("cancelado_em"),
 }, (t) => [index("pagamentos_seq").on(t.seq), index("pagamentos_cliente").on(t.clienteId)]);
+
+export const configuracoes = pgTable("configuracoes", {
+  ...base(),
+  nome: text("nome").notNull(),
+  documento: text("documento"),
+  telefone: text("telefone"),
+  chavePix: text("chave_pix"),
+  titularPix: text("titular_pix"),
+  mensagem: text("mensagem"),
+  logoId: uuid("logo_id"),
+  prazoFiadoDias: integer("prazo_fiado_dias").notNull(),
+  formas: text("formas").array().notNull(),
+}, (t) => [index("configuracoes_seq").on(t.seq)]);

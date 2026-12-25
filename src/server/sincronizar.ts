@@ -4,7 +4,7 @@ import { TABELAS, type Mudancas, type RespostaSync, type Tabela } from "@/lib/do
 import { banco } from "./db";
 import * as s from "./schema";
 
-const tabelas = { produtos: s.produtos, clientes: s.clientes, vendas: s.vendas, itens: s.itens, movimentos: s.movimentos, pagamentos: s.pagamentos };
+const tabelas = { produtos: s.produtos, clientes: s.clientes, vendas: s.vendas, itens: s.itens, movimentos: s.movimentos, pagamentos: s.pagamentos, configuracoes: s.configuracoes };
 const PAGINA = 1000;
 
 const paraBanco = (linha: object) =>

@@ -1,0 +1,90 @@
+"use client";
+
+import { useLiveQuery } from "dexie-react-hooks";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { lerConfiguracao } from "@/lib/configuracao";
+import { FORMAS, type Forma } from "@/lib/dominio";
+import { salvarConfiguracao } from "@/lib/operacoes";
+import { voltar } from "@/lib/rota";
+import { Cabecalho, Campo, ESTILO_FORMA } from "../comuns";
+import { CampoFoto } from "../foto";
+
+type Dados = Awaited<ReturnType<typeof lerConfiguracao>>;
+
+export function Configuracoes() {
+  const atual = useLiveQuery(lerConfiguracao, []);
+  return (
+    <>
+      <Cabecalho titulo="Configurações" volta={{}} />
+      {atual && <Formulario atual={atual} />}
+    </>
+  );
+}
+
+function Formulario({ atual }: { atual: Dados }) {
+  const [f, setF] = useState({
+    nome: atual.nome, documento: atual.documento ?? "", telefone: atual.telefone ?? "", chavePix: atual.chavePix ?? "",
+    titularPix: atual.titularPix ?? "", mensagem: atual.mensagem ?? "", prazo: String(atual.prazoFiadoDias),
+  });
+  const [formas, setFormas] = useState<Forma[]>(atual.formas);
+  const [logoId, setLogoId] = useState(atual.logoId);
+  const [logo, setLogo] = useState<ArrayBuffer>();
+  const [gravando, setGravando] = useState(false);
+  const campo = (k: keyof typeof f) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value })) });
+  const limpo = (s: string) => s.trim() || null;
+
+  async function salvar(e: React.FormEvent) {
+    e.preventDefault();
+    const prazoFiadoDias = Number(f.prazo.trim() || 0);
+    if (!Number.isInteger(prazoFiadoDias) || prazoFiadoDias < 0 || prazoFiadoDias > 365) return toast.error("O prazo do fiado vai de 0 a 365 dias.");
+    if (!f.nome.trim()) return toast.error("Informe o nome que aparece no recibo.");
+    if (!formas.length) return toast.error("Deixe pelo menos uma forma de pagamento.");
+    setGravando(true);
+    try {
+      await salvarConfiguracao({
+        nome: f.nome.trim(), documento: limpo(f.documento), telefone: limpo(f.telefone), chavePix: limpo(f.chavePix), titularPix: limpo(f.titularPix),
+        mensagem: limpo(f.mensagem), logoId, prazoFiadoDias, formas: (Object.keys(FORMAS) as Forma[]).filter((x) => formas.includes(x)),
+      }, logo);
+      toast.success("Configurações salvas.");
+      voltar();
+    } catch (erro) {
+      console.error(erro);
+      toast.error("Não foi possível salvar. Tente de novo.");
+      setGravando(false);
+    }
+  }
+
+  return (
+    <form className="grid gap-8 px-4" onSubmit={salvar}>
+      <section className="grid gap-4">
+        <h2 className="text-xl font-bold">Recibo</h2>
+        <CampoFoto rotulo="Logo" imagemId={logoId} foto={logo} onFoto={setLogo} onTirar={() => { setLogo(undefined); setLogoId(null); }} />
+        <Campo rotulo="Nome do negócio">{(i) => <Input id={i} required maxLength={100} {...campo("nome")} />}</Campo>
+        <Campo rotulo="Telefone">{(i) => <Input id={i} type="tel" maxLength={40} {...campo("telefone")} />}</Campo>
+        <Campo rotulo="CPF ou CNPJ" dica="Se preencher, aparece no recibo.">{(i) => <Input id={i} maxLength={30} {...campo("documento")} />}</Campo>
+        <Campo rotulo="Mensagem no fim">{(i) => <Textarea id={i} maxLength={300} placeholder="Ex.: Obrigada pela preferência!" {...campo("mensagem")} />}</Campo>
+      </section>
+      <section className="grid gap-4">
+        <h2 className="text-xl font-bold">Pix</h2>
+        <Campo rotulo="Chave Pix" dica="Vai no recibo e no extrato de quem ficou devendo.">{(i) => <Input id={i} maxLength={140} autoCapitalize="none" autoCorrect="off" {...campo("chavePix")} />}</Campo>
+        <Campo rotulo="Nome do titular">{(i) => <Input id={i} maxLength={100} {...campo("titularPix")} />}</Campo>
+      </section>
+      <section className="grid gap-4">
+        <h2 className="text-xl font-bold">Venda</h2>
+        <Campo rotulo="Prazo do fiado, em dias" dica="É a data sugerida em cada venda. Com 0, nenhuma data vem preenchida.">{(i) => <Input id={i} inputMode="numeric" maxLength={3} className="text-right font-semibold" {...campo("prazo")} />}</Campo>
+        <div className="grid gap-1.5">
+          <p id="formas" className="font-medium">Formas de pagamento aceitas</p>
+          <ToggleGroup type="multiple" spacing={2} variant="outline" value={formas} onValueChange={(v) => setFormas(v as Forma[])} className="w-full flex-wrap" aria-labelledby="formas">
+            {Object.entries(FORMAS).map(([k, nome]) => <ToggleGroupItem key={k} value={k} className={ESTILO_FORMA}>{nome}</ToggleGroupItem>)}
+          </ToggleGroup>
+        </div>
+      </section>
+      <Button size="lg" disabled={gravando}>Salvar configurações</Button>
+    </form>
+  );
+}

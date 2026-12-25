@@ -60,6 +60,14 @@ export async function aplicarRecebidas(mudancas: Mudancas) {
 
 class SessaoVencida extends Error {}
 
+async function imagensEmUso() {
+  const ids = [
+    ...(await db.produtos.toArray()).map((p) => p.imagemId),
+    ...(await db.configuracoes.toArray()).map((c) => c.logoId),
+  ];
+  return new Set(ids.filter((i) => i !== null));
+}
+
 /**
  * Fotos vão depois dos dados: com sinal ruim, a venda não espera por elas.
  * Uma foto recusada não impede as outras; o erro aparece no fim.
@@ -74,7 +82,7 @@ async function sincronizarImagens() {
     return r;
   };
 
-  const usadas = new Set((await db.produtos.toArray()).map((p) => p.imagemId).filter((i) => i !== null));
+  const usadas = await imagensEmUso();
   for (const id of await db.imagens.where("enviada").equals(0).primaryKeys()) {
     const imagem = await db.imagens.get(id);
     if (!imagem) continue;
@@ -93,8 +101,8 @@ async function sincronizarImagens() {
     );
 
   // Libera espaço no aparelho: fotos trocadas continuam no servidor.
-  await db.transaction("rw", db.produtos, db.imagens, async () => {
-    const emUso = new Set((await db.produtos.toArray()).map((p) => p.imagemId));
+  await db.transaction("rw", db.produtos, db.configuracoes, db.imagens, async () => {
+    const emUso = await imagensEmUso();
     await db.imagens.where("enviada").equals(1).filter((i) => !emUso.has(i.id)).delete();
   });
   if (falha) throw falha;

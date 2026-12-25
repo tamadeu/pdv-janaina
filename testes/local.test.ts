@@ -1,7 +1,9 @@
 import "fake-indexeddb/auto";
 import { beforeEach, expect, it } from "vitest";
 import { contarPendentes, db, gravar, todas } from "@/lib/db-local";
-import { cancelarVenda, registrarVenda, salvarCliente, salvarProduto } from "@/lib/operacoes";
+import { lerConfiguracao } from "@/lib/configuracao";
+import { esquemas } from "@/lib/dominio";
+import { cancelarVenda, registrarVenda, salvarCliente, salvarConfiguracao, salvarProduto } from "@/lib/operacoes";
 import { aplicarRecebidas, confirmarLote, montarLote } from "@/lib/sync";
 
 const PRODUTO = { nome: "Sal mineral", codigo: null, categoria: null, unidade: "sc", precoCentavos: 12000, custoCentavos: 9000, estoqueMinimo: 0, imagemId: null, ativo: true };
@@ -63,4 +65,13 @@ it("trocar a foto cria outra imagem; editar sem trocar mantém a atual", async (
   const trocada = await salvarProduto({ ...PRODUTO, imagemId: p.imagemId }, igual, 0, new ArrayBuffer(4));
   expect(trocada.imagemId).not.toBe(p.imagemId);
   expect(await contarPendentes()).toBe(3);
+});
+
+it("configuração é uma linha só e a edição parcial mantém o resto", async () => {
+  await salvarConfiguracao({ nome: "Agro Janaina", chavePix: "67999123456" }, new ArrayBuffer(3));
+  const antes = await lerConfiguracao();
+  await salvarConfiguracao({ prazoFiadoDias: 60 });
+  expect(await db.configuracoes.count()).toBe(1);
+  expect(await lerConfiguracao()).toMatchObject({ nome: "Agro Janaina", chavePix: "67999123456", logoId: antes.logoId, prazoFiadoDias: 60 });
+  expect(() => esquemas.configuracoes.parse(antes)).not.toThrow();
 });

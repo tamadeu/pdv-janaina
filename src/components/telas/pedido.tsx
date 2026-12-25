@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { limparCarrinho, mudarCarrinho, mudarItem, useCarrinho } from "@/lib/carrinho";
+import { useConfiguracao } from "@/lib/configuracao";
 import { db } from "@/lib/db-local";
 import { contaDoCliente, fecharConta, FORMAS, totalItem, type Forma, type Produto } from "@/lib/dominio";
 import { combina, dia, diaMais, lerQuantidade, qtd, reais, textoQuantidade } from "@/lib/formato";
@@ -22,7 +23,9 @@ export function Pedido() {
   const carrinho = useCarrinho();
   const rota = useRota();
   const [recebido, setRecebido] = useState<Partial<Record<Forma, number>>>({});
-  const [vencimento, setVencimento] = useState(() => diaMais(30));
+  const { formas, prazoFiadoDias } = useConfiguracao();
+  const [vencimentoEscolhido, setVencimento] = useState<string>();
+  const vencimento = vencimentoEscolhido ?? (prazoFiadoDias ? diaMais(prazoFiadoDias) : "");
   const [observacao, setObservacao] = useState("");
   const [gravando, setGravando] = useState(false);
   const produtos = useLiveQuery(async () => new Map((await db.produtos.toArray()).map((p) => [p.id, p])), []);
@@ -120,7 +123,7 @@ export function Pedido() {
         <section className="grid gap-3">
           <h2 className="text-xl font-bold">Recebido agora</h2>
           <div className="flex flex-wrap gap-2">
-            {(Object.keys(FORMAS) as Forma[]).map((f) => (
+            {formas.map((f) => (
               <Button key={f} variant="outline" data-state={f in recebido ? "on" : "off"} aria-pressed={f in recebido} className={cn(ESTILO_FORMA, "hover:bg-card data-[state=on]:hover:bg-primary")} onClick={() => alternar(f)}>
                 {FORMAS[f]}
               </Button>

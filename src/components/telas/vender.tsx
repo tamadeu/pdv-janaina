@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus, Settings } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { somarProduto, useCarrinho } from "@/lib/carrinho";
@@ -13,6 +13,10 @@ import { cn } from "@/lib/utils";
 import { FotoProduto } from "../foto";
 import { Busca, Cabecalho, Lista, Vazio } from "../comuns";
 
+const engrenagem = (
+  <Button size="icon" variant="ghost" className="-mr-3" aria-label="Configurações" onClick={() => ir({ tela: "configuracoes" })}><Settings /></Button>
+);
+
 export function Vender() {
   const [busca, setBusca] = useState("");
   const [categoria, setCategoria] = useState<string | null>(null);
@@ -21,7 +25,7 @@ export function Vender() {
     saldo: saldoPorProduto(await db.movimentos.toArray()),
   }), []);
   const carrinho = useCarrinho();
-  if (!dados) return <Cabecalho titulo="Vender" />;
+  if (!dados) return <Cabecalho titulo="Vender" acao={engrenagem} />;
 
   const categorias = [...new Set(dados.produtos.map((p) => p.categoria).filter((c) => c !== null))].sort();
   const visiveis = dados.produtos.filter((p) => (!categoria || p.categoria === categoria) && combina(busca, p.nome, p.codigo, p.categoria));
@@ -30,7 +34,7 @@ export function Vender() {
 
   return (
     <>
-      <Cabecalho titulo="Vender" />
+      <Cabecalho titulo="Vender" acao={engrenagem} />
       <div className={cn("grid gap-3 px-4", carrinho.itens.length && "pb-20")}>
         {dados.produtos.length === 0 ? (
           <Vazio titulo="Cadastre o primeiro produto" texto="Os produtos cadastrados aparecem aqui, prontos para vender.">

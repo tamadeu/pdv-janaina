@@ -1,5 +1,5 @@
 import { db, gravar, todas } from "./db-local";
-import { fecharConta, totalItem, type Cliente, type Forma, type Item, type Movimento, type Pagamento, type Produto, type Venda } from "./dominio";
+import { CONFIGURACAO_PADRAO, fecharConta, ID_CONFIGURACAO, totalItem, type Cliente, type Configuracao, type Forma, type Item, type Movimento, type Pagamento, type Produto, type Venda } from "./dominio";
 
 const novo = () => {
   const agora = new Date().toISOString();
@@ -26,6 +26,18 @@ export async function salvarCliente(dados: Dados<Cliente>, atual?: Cliente) {
   const cliente: Cliente = { ...(atual ?? novo()), ...dados };
   await gravar({ clientes: [cliente] });
   return cliente;
+}
+
+export async function salvarConfiguracao(dados: Partial<Dados<Configuracao>>, logo?: ArrayBuffer) {
+  await db.transaction("rw", [...todas(), db.imagens], async () => {
+    const atual = await db.configuracoes.get(ID_CONFIGURACAO);
+    const configuracao: Configuracao = { ...novo(), ...CONFIGURACAO_PADRAO, ...atual, ...dados, id: ID_CONFIGURACAO };
+    if (logo) {
+      configuracao.logoId = crypto.randomUUID();
+      await db.imagens.add({ id: configuracao.logoId, bytes: logo, enviada: 0 });
+    }
+    await gravar({ configuracoes: [configuracao] });
+  });
 }
 
 /** Entrada soma ao estoque e, se veio custo, atualiza o custo do produto. */

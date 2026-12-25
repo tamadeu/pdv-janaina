@@ -1,4 +1,5 @@
-import { FORMAS, type Cliente, type Item, type Pagamento, type Venda } from "./dominio";
+import { FORMAS, type Cliente, type Configuracao, type Item, type Pagamento, type Venda } from "./dominio";
+import { db } from "./db-local";
 import { dataCurta, dataHora, qtd, reais } from "./formato";
 
 export type Recibo = { venda: Venda; itens: Item[]; pagamentos: Pagamento[]; cliente: Cliente | null; fiado: number };
@@ -9,8 +10,13 @@ const nomeDaForma = (f: Pagamento["forma"]) => (f === "pix" ? "Pix" : FORMAS[f].
 export const abatidoPorAvulsos = ({ venda, pagamentos, fiado }: Recibo) =>
   venda.totalCentavos - pagamentos.reduce((s, p) => s + p.valorCentavos, 0) - fiado;
 
-export function textoDoRecibo({ venda, itens, pagamentos, cliente, fiado }: Recibo) {
+/** O que o recibo usa das configurações. */
+export type Negocio = Pick<Configuracao, "nome" | "documento" | "telefone" | "chavePix" | "titularPix" | "mensagem" | "logoId">;
+export const linhaPix = (chave: string, titular: string | null) => `Pix para pagar: ${chave}${titular ? ` (${titular})` : ""}`;
+
+export function textoDoRecibo({ venda, itens, pagamentos, cliente, fiado }: Recibo, negocio: Negocio) {
   return [
+    `*${negocio.nome}*`,
     `*Pedido nº ${venda.numero}*`,
     dataHora(venda.criadoEm),
     cliente && [cliente.nome, cliente.propriedade].filter(Boolean).join(", "),
@@ -21,7 +27,9 @@ export function textoDoRecibo({ venda, itens, pagamentos, cliente, fiado }: Reci
     `*Total: ${reais(venda.totalCentavos)}*`,
     ...pagamentos.map((p) => `Pago em ${nomeDaForma(p.forma)}: ${reais(p.valorCentavos)}`),
     fiado > 0 && `*A pagar: ${reais(fiado)}*${venda.vencimento ? ` até ${dataCurta(venda.vencimento)}` : ""}`,
-  ].filter((l) => l !== null && l !== false).join("\n");
+    fiado > 0 && negocio.chavePix && linhaPix(negocio.chavePix, negocio.titularPix),
+    negocio.mensagem && `\n${negocio.mensagem}`,
+  ].filter((l) => typeof l === "string").join("\n");
 }
 
 const COR = { fundo: "#e8edf5", papel: "#ffffff", tinta: "#141d47", suave: "#4b5677", linha: "#b9c4da", azul: "#22338f", numero: "#b01e2e", rosa: "#fbd0db", rosaTinta: "#7a1035" };
@@ -29,6 +37,7 @@ const LARGURA = 1080;
 const BORDA = 48;
 const MARGEM = BORDA + 52;
 const DIREITA = LARGURA - MARGEM;
+const LOGO = 150;
 const TEXTO = "Barlow";
 const PLACA = "Barlow Semi Condensed";
 
@@ -57,7 +66,7 @@ function quebrar(ctx: CanvasRenderingContext2D, texto: string, largura: number) 
 }
 
 /** Percorre o recibo de cima a baixo. Roda duas vezes: uma para medir a altura, outra para valer. */
-function desenhar(ctx: CanvasRenderingContext2D, recibo: Recibo, folhas: { y: number; altura: number; cor: string }[]) {
+function desenhar(ctx: CanvasRenderingContext2D, recibo: Recibo, negocio: Negocio, logo: ImageBitmap | null, folhas: { y: number; altura: number; cor: string }[]) {
   const { venda, itens, pagamentos, cliente, fiado } = recibo;
   ctx.fillStyle = COR.fundo;
   ctx.fillRect(0, 0, LARGURA, ctx.canvas.height);
@@ -83,12 +92,39 @@ function desenhar(ctx: CanvasRenderingContext2D, recibo: Recibo, folhas: { y: nu
   const par = (nome: string, valor: string) => { y += 56; fonte(42); esquerda(nome); direita(valor); };
 
   y = 100;
-  fonte(60, 700, PLACA);
-  esquerda("Janaina", COR.azul);
   fonte(46, 700, PLACA);
-  direita(`Pedido nº ${venda.numero}`, COR.numero);
+  const pedido = `Pedido nº ${venda.numero}`;
+  direita(pedido, COR.numero);
+  const recuo = logo ? LOGO + 32 : 0;
+  const livreNoTopo = DIREITA - MARGEM - ctx.measureText(pedido).width - 40 - recuo;
+  if (logo) {
+    ctx.fillStyle = COR.papel;
+    ctx.beginPath();
+    ctx.roundRect(MARGEM, BORDA, LOGO, LOGO, 16);
+    ctx.fill();
+    const dentro = LOGO - 16;
+    const escala = Math.min(dentro / logo.width, dentro / logo.height);
+    const [w, h] = [logo.width * escala, logo.height * escala];
+    ctx.drawImage(logo, MARGEM + (LOGO - w) / 2, BORDA + (LOGO - h) / 2, w, h);
+  }
+  y = 36;
+  fonte(60, 700, PLACA);
+  for (const linha of quebrar(ctx, negocio.nome, livreNoTopo)) {
+    y += 64;
+    ctx.textAlign = "left";
+    ctx.fillStyle = COR.azul;
+    ctx.fillText(linha, MARGEM + recuo, y);
+  }
+  fonte(36);
+  for (const dado of [negocio.telefone, negocio.documento])
+    for (const linha of dado ? quebrar(ctx, dado, DIREITA - MARGEM - recuo) : []) {
+      y += 46;
+      ctx.textAlign = "left";
+      ctx.fillStyle = COR.suave;
+      ctx.fillText(linha, MARGEM + recuo, y);
+    }
 
-  const papel = 140;
+  const papel = Math.max(y, logo ? BORDA + LOGO : 0) + 40;
   y = papel + 44;
   fonte(62, 700, PLACA);
   paragrafo(cliente?.nome ?? "Sem cliente", 68);
@@ -142,8 +178,19 @@ function desenhar(ctx: CanvasRenderingContext2D, recibo: Recibo, folhas: { y: nu
     fonte(80, 700, PLACA);
     direita(reais(fiado), COR.rosaTinta);
     if (venda.vencimento) { y += 56; fonte(42); esquerda(`até ${dataCurta(venda.vencimento)}`, COR.rosaTinta); }
+    if (negocio.chavePix) {
+      y += 24;
+      fonte(42, 600);
+      paragrafo(`Pix: ${negocio.chavePix}`, 54, undefined, COR.rosaTinta);
+      if (negocio.titularPix) { fonte(38); paragrafo(negocio.titularPix, 48, undefined, COR.rosaTinta); }
+    }
     y += 48;
     novas.push({ y: topo, altura: y - topo, cor: COR.rosa });
+  }
+  if (negocio.mensagem) {
+    y += 24;
+    fonte(40, 500);
+    for (const linha of negocio.mensagem.split("\n")) paragrafo(linha, 52);
   }
   y += 62;
   fonte(32);
@@ -153,14 +200,21 @@ function desenhar(ctx: CanvasRenderingContext2D, recibo: Recibo, folhas: { y: nu
 
 type Imagem = { bytes: Uint8Array<ArrayBuffer>; largura: number; altura: number };
 
-async function imagemDoRecibo(recibo: Recibo): Promise<Imagem> {
+async function lerLogo(id: string | null) {
+  const imagem = id ? await db.imagens.get(id) : undefined;
+  return imagem ? createImageBitmap(new Blob([imagem.bytes], { type: "image/jpeg" })) : null;
+}
+
+async function imagemDoRecibo(recibo: Recibo, negocio: Negocio): Promise<Imagem> {
   await Promise.all([`400 40px "${TEXTO}"`, `500 40px "${TEXTO}"`, `600 40px "${TEXTO}"`, `700 40px "${PLACA}"`].map((f) => document.fonts.load(f, "Rçã 0º")));
+  const logo = await lerLogo(negocio.logoId);
   const tela = document.createElement("canvas");
   tela.width = LARGURA;
   tela.height = 1;
-  const { altura, folhas } = desenhar(tela.getContext("2d")!, recibo, []);
+  const { altura, folhas } = desenhar(tela.getContext("2d")!, recibo, negocio, logo, []);
   tela.height = altura;
-  desenhar(tela.getContext("2d")!, recibo, folhas);
+  desenhar(tela.getContext("2d")!, recibo, negocio, logo, folhas);
+  logo?.close();
   const jpeg = await new Promise<Blob | null>((ok) => tela.toBlob(ok, "image/jpeg", 0.92));
   if (!jpeg) throw new Error("O navegador não gerou a imagem.");
   return { bytes: new Uint8Array(await jpeg.arrayBuffer()), largura: LARGURA, altura };
@@ -199,8 +253,8 @@ export function pdfComImagem({ bytes, largura, altura }: Imagem): Blob {
 }
 
 /** Abre o compartilhar do celular com o arquivo; onde isso não existe, baixa. */
-export async function mandarRecibo(recibo: Recibo, formato: "jpg" | "pdf"): Promise<"enviado" | "baixado" | "desistiu"> {
-  const imagem = await imagemDoRecibo(recibo);
+export async function mandarRecibo(recibo: Recibo, negocio: Negocio, formato: "jpg" | "pdf"): Promise<"enviado" | "baixado" | "desistiu"> {
+  const imagem = await imagemDoRecibo(recibo, negocio);
   const blob = formato === "pdf" ? pdfComImagem(imagem) : new Blob([imagem.bytes], { type: "image/jpeg" });
   const cliente = recibo.cliente?.nome.replace(/[^\p{L}\p{N} ]/gu, "").trim().slice(0, 60);
   const arquivo = new File([blob], `${["Recibo", recibo.venda.numero, cliente].filter(Boolean).join(" ")}.${formato}`, { type: blob.type });

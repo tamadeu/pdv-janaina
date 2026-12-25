@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useConfiguracao } from "@/lib/configuracao";
 import { db } from "@/lib/db-local";
 import { contaDoCliente, FORMAS, type Venda } from "@/lib/dominio";
 import { combina, dataCurta, dataHora, dia, hora, qtd, reais, whatsapp } from "@/lib/formato";
@@ -149,11 +150,12 @@ const Linha = ({ nome, valor }: { nome: string; valor: string }) => (
 );
 
 function MandarRecibo({ recibo, destaque }: { recibo: Recibo; destaque: boolean }) {
+  const configuracao = useConfiguracao();
   const [gerando, setGerando] = useState(false);
   async function mandar(formato: "jpg" | "pdf") {
     setGerando(true);
     try {
-      if ((await mandarRecibo(recibo, formato)) === "baixado") toast.success("Recibo salvo nos downloads.");
+      if ((await mandarRecibo(recibo, configuracao, formato)) === "baixado") toast.success("Recibo salvo nos downloads.");
     } catch (e) {
       console.error(e);
       toast.error("Não foi possível gerar o recibo. Tente de novo ou mande só o texto.");
@@ -166,7 +168,7 @@ function MandarRecibo({ recibo, destaque }: { recibo: Recibo; destaque: boolean 
       <Button size="lg" className="col-span-2" variant={destaque ? "default" : "outline"} disabled={gerando} onClick={() => mandar("jpg")}><Share2 /> Mandar recibo</Button>
       <Button variant="secondary" disabled={gerando} onClick={() => mandar("pdf")}><FileText /> Em PDF</Button>
       <Button variant="secondary" asChild>
-        <a href={`https://wa.me/${whatsapp(recibo.cliente?.telefone ?? null) ?? ""}?text=${encodeURIComponent(textoDoRecibo(recibo))}`} target="_blank" rel="noreferrer"><MessageCircle /> Só o texto</a>
+        <a href={`https://wa.me/${whatsapp(recibo.cliente?.telefone ?? null) ?? ""}?text=${encodeURIComponent(textoDoRecibo(recibo, configuracao))}`} target="_blank" rel="noreferrer"><MessageCircle /> Só o texto</a>
       </Button>
     </div>
   );
