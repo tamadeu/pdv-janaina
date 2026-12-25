@@ -1,5 +1,5 @@
 import { db, gravar, todas } from "./db-local";
-import { CONFIGURACAO_PADRAO, fecharConta, ID_CONFIGURACAO, totalItem, type Cliente, type Configuracao, type Forma, type Item, type Movimento, type Pagamento, type Produto, type Venda } from "./dominio";
+import { CONFIGURACAO_PADRAO, fecharConta, ID_CONFIGURACAO, totalItem, type Cliente, type Configuracao, type Forma, type Item, type Parcela, type Movimento, type Pagamento, type Produto, type Venda } from "./dominio";
 
 const novo = () => {
   const agora = new Date().toISOString();
@@ -66,8 +66,12 @@ export async function registrarVenda(entrada: {
   itens: ItemCarrinho[];
   clienteId: string | null;
   descontoCentavos: number;
-  recebido: Partial<Record<Forma, number>>;
+  recebido: Record<Forma, number>;
+  /** Data do cheque, quando há um. */
+  chequePara: string | null;
   vencimento: string | null;
+  /** Só quando o fiado é dividido; substitui `vencimento`. */
+  parcelas: Parcela[] | null;
   observacao: string | null;
 }): Promise<Venda> {
   if (!entrada.itens.length) throw new Error("Adicione pelo menos um produto.");
@@ -89,12 +93,17 @@ export async function registrarVenda(entrada: {
     const conta = fecharConta(totalCentavos, entrada.recebido);
     if (!conta.ok) throw new Error("O valor recebido passa do total. Só dinheiro pode ter troco.");
     if (conta.fiado > 0 && !entrada.clienteId) throw new Error("Escolha o cliente para deixar no fiado.");
+    const temCheque = conta.pagamentos.some((p) => p.forma === "cheque");
+    if (temCheque && entrada.chequePara && !entrada.clienteId) throw new Error("Escolha o cliente que deu o cheque.");
+    const parcelas = conta.fiado > 0 && entrada.parcelas && entrada.parcelas.length > 1 ? entrada.parcelas : null;
+    if (parcelas && (parcelas.some((p) => p.valorCentavos <= 0) || parcelas.reduce((s, p) => s + p.valorCentavos, 0) !== conta.fiado))
+      throw new Error("As parcelas não somam o valor do fiado.");
 
     const ultima = await db.vendas.orderBy("numero").last();
     const venda: Venda = {
       ...cabecalho, numero: (ultima?.numero ?? 0) + 1, clienteId: entrada.clienteId,
       subtotalCentavos, descontoCentavos: entrada.descontoCentavos, totalCentavos,
-      vencimento: conta.fiado > 0 ? entrada.vencimento : null, observacao: entrada.observacao, canceladaEm: null,
+      vencimento: parcelas ? parcelas[0].vencimento : conta.fiado > 0 ? entrada.vencimento : null, parcelas, observacao: entrada.observacao, canceladaEm: null,
     };
     await gravar({
       vendas: [venda],
@@ -106,6 +115,7 @@ export async function registrarVenda(entrada: {
       pagamentos: conta.pagamentos.map((p) => ({
         ...novo(), clienteId: entrada.clienteId, vendaId: venda.id, forma: p.forma,
         valorCentavos: p.valorCentavos, observacao: null, canceladoEm: null,
+        bomPara: p.forma === "cheque" ? entrada.chequePara : null, depositadoEm: null,
       })),
     });
     return venda;
@@ -131,12 +141,21 @@ export async function cancelarVenda(id: string) {
   });
 }
 
-export async function receberFiado(clienteId: string, forma: Forma, valorCentavos: number) {
-  const pagamento: Pagamento = { ...novo(), clienteId, vendaId: null, forma, valorCentavos, observacao: null, canceladoEm: null };
+export async function receberFiado(clienteId: string, forma: Forma, valorCentavos: number, chequePara: string | null = null) {
+  const pagamento: Pagamento = { ...novo(), clienteId, vendaId: null, forma, valorCentavos, observacao: null, canceladoEm: null, bomPara: forma === "cheque" ? chequePara : null, depositadoEm: null };
   await gravar({ pagamentos: [pagamento] });
 }
 
 export async function anularRecebimento(id: string) {
   const p = await db.pagamentos.get(id);
   if (p && !p.canceladoEm) await gravar({ pagamentos: [{ ...p, canceladoEm: new Date().toISOString() }] });
+}
+
+export async function depositarCheque(id: string) {
+  const p = await db.pagamentos.get(id);
+  if (p && !p.canceladoEm) await gravar({ pagamentos: [{ ...p, depositadoEm: new Date().toISOString() }] });
+}
+export async function desfazerDeposito(id: string) {
+  const p = await db.pagamentos.get(id);
+  if (p) await gravar({ pagamentos: [{ ...p, depositadoEm: null }] });
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dia } from "./formato";
 
 /**
  * Convenções:
@@ -20,9 +21,11 @@ export const FORMAS = {
   credito: "Crédito",
   cheque: "Cheque",
 } as const;
-export type Forma = keyof typeof FORMAS;
-
-const FORMAS_LISTA = Object.keys(FORMAS) as [Forma, ...Forma[]];
+/** Chave de FORMAS ou, nas formas criadas pela usuária, o próprio nome. */
+export type Forma = string;
+export const FORMAS_PADRAO: Forma[] = Object.keys(FORMAS);
+export const nomeForma = (f: Forma) => (Object.hasOwn(FORMAS, f) ? FORMAS[f as keyof typeof FORMAS] : f);
+const forma = z.string().min(1).max(40);
 
 export const UNIDADES = ["un", "cx", "sc", "kg", "g", "L", "ml", "m", "par", "dose"] as const;
 
@@ -60,6 +63,8 @@ export const esquemas = {
     descontoCentavos: centavos,
     totalCentavos: centavos,
     vencimento: z.iso.date().nullable(),
+    // Só quando o fiado foi dividido. Somam o que ficou devendo na hora da venda.
+    parcelas: z.array(z.object({ vencimento: z.iso.date().nullable(), valorCentavos: centavos.min(1) })).max(60).nullable().default(null),
     observacao: texto,
     canceladaEm: instante.nullable(),
   }),
@@ -87,7 +92,10 @@ export const esquemas = {
     ...base,
     clienteId: z.uuid().nullable(),
     vendaId: z.uuid().nullable(),
-    forma: z.enum(FORMAS_LISTA),
+    forma,
+    /** Data combinada para depositar o cheque. */
+    bomPara: z.iso.date().nullable().default(null),
+    depositadoEm: instante.nullable().default(null),
     valorCentavos: centavos.min(1),
     observacao: texto,
     canceladoEm: instante.nullable(),
@@ -104,7 +112,7 @@ export const esquemas = {
     mensagem: texto,
     logoId: z.uuid().nullable(),
     prazoFiadoDias: z.number().int().min(0).max(365),
-    formas: z.array(z.enum(FORMAS_LISTA)).min(1).max(FORMAS_LISTA.length),
+    formas: z.array(forma).min(1).max(30),
   }),
 };
 
@@ -125,7 +133,7 @@ export type Configuracao = Linhas["configuracoes"];
 export const ID_CONFIGURACAO = "c0f1a000-0000-4000-8000-000000000001";
 export const CONFIGURACAO_PADRAO: Omit<Configuracao, "id" | "criadoEm" | "atualizadoEm"> = {
   nome: "Janaina", documento: null, telefone: null, chavePix: null, titularPix: null, tipoChavePix: null, mensagem: null,
-  logoId: null, prazoFiadoDias: 30, formas: FORMAS_LISTA,
+  logoId: null, prazoFiadoDias: 30, formas: FORMAS_PADRAO,
 };
 
 const LIMITE = 500;
@@ -150,38 +158,96 @@ export function saldoPorProduto(movimentos: Pick<Movimento, "produtoId" | "quant
   return saldo;
 }
 
-export type VendaAberta = { venda: Venda; aberto: number; vencida: boolean };
+export type Parcela = { vencimento: string | null; valorCentavos: number };
+/** `numero` 0 é a dívida reaberta por cheque que voltou, fora da contagem de parcelas. */
+export type ParcelaAberta = Parcela & { numero: number; total: number; aberto: number; vencida: boolean };
+export const nomeParcela = (p: Pick<ParcelaAberta, "numero">) => (p.numero ? `${p.numero}ª parcela` : "cheque devolvido");
+export type VendaAberta = { venda: Venda; aberto: number; vencida: boolean; parcelas: ParcelaAberta[] };
 export type Conta = { saldo: number; vencido: number; abertas: VendaAberta[] };
 
 /**
  * Conta de fiado de um cliente. Pagamento feito na venda abate aquela venda;
- * pagamento avulso abate as vendas mais antigas primeiro. Saldo negativo é crédito do cliente.
+ * pagamento avulso abate primeiro o que vence antes. Saldo negativo é crédito do cliente.
  */
 export function contaDoCliente(vendas: Venda[], pagamentos: Pagamento[], hoje: string): Conta {
   const pagoNaVenda = new Map<string, number>();
+  const devolvidos = new Map<string, Parcela & { em: string }>();
   let avulso = 0;
   for (const p of pagamentos) {
-    if (p.canceladoEm) continue;
+    if (p.canceladoEm) {
+      if (p.vendaId) devolvidos.set(p.vendaId, { vencimento: p.bomPara ?? null, valorCentavos: p.valorCentavos, em: dia(new Date(p.canceladoEm)) });
+      continue;
+    }
     if (p.vendaId) pagoNaVenda.set(p.vendaId, (pagoNaVenda.get(p.vendaId) ?? 0) + p.valorCentavos);
     else avulso += p.valorCentavos;
   }
-  const abertas: VendaAberta[] = [];
-  let vencido = 0;
-  let saldo = 0;
-  const validas = vendas.filter((v) => !v.canceladaEm).sort((a, b) => a.criadoEm.localeCompare(b.criadoEm));
-  for (const venda of validas) {
+
+  const devedoras: { venda: Venda; parcelas: ParcelaAberta[] }[] = [];
+  for (const venda of vendas) {
+    if (venda.canceladaEm) continue;
     const devido = venda.totalCentavos - (pagoNaVenda.get(venda.id) ?? 0);
     if (devido <= 0) continue;
-    const abatido = Math.min(devido, avulso);
-    avulso -= abatido;
-    const aberto = devido - abatido;
-    if (aberto === 0) continue;
-    const vencida = venda.vencimento !== null && venda.vencimento < hoje;
-    abertas.push({ venda, aberto, vencida });
-    saldo += aberto;
-    if (vencida) vencido += aberto;
+    const devolvido = devolvidos.get(venda.id);
+    const combinado = devido - (devolvido?.valorCentavos ?? 0);
+    const base: Parcela[] = venda.parcelas?.length ? venda.parcelas : combinado > 0 ? [{ vencimento: venda.vencimento, valorCentavos: combinado }] : [];
+    const total = base.length;
+    const montar = (p: Parcela, numero: number): ParcelaAberta => ({ ...p, numero, total, aberto: p.valorCentavos, vencida: p.vencimento !== null && p.vencimento < hoje });
+    devedoras.push({
+      venda,
+      parcelas: [...(devolvido ? [montar({ vencimento: devolvido.vencimento, valorCentavos: devolvido.valorCentavos }, 0)] : []), ...base.map((p, i) => montar(p, i + 1))],
+    });
   }
-  return { saldo: saldo - avulso, vencido, abertas };
+
+  // A dívida do cheque devolvido entra na fila no dia em que ele voltou, depois das parcelas
+  // daquele dia: assim o que o cliente já tinha quitado não reabre.
+  const quando = (v: Venda, p: ParcelaAberta) => (p.numero ? p.vencimento : devolvidos.get(v.id)?.em) ?? dia(new Date(v.criadoEm));
+  const fila = devedoras
+    .flatMap(({ venda, parcelas }) => parcelas.map((parcela) => ({ parcela, ordem: `${quando(venda, parcela)} ${parcela.numero ? 0 : 1} ${venda.criadoEm}` })))
+    .sort((a, b) => a.ordem.localeCompare(b.ordem) || a.parcela.numero - b.parcela.numero);
+  for (const { parcela } of fila) {
+    const abatido = Math.min(parcela.aberto, avulso);
+    parcela.aberto -= abatido;
+    avulso -= abatido;
+  }
+
+  let vencido = 0;
+  let saldo = 0 - avulso;
+  const abertas: VendaAberta[] = [];
+  for (const { venda, parcelas } of devedoras) {
+    const aberto = parcelas.reduce((s, p) => s + p.aberto, 0);
+    if (aberto === 0) continue;
+    const atrasado = parcelas.reduce((s, p) => s + (p.vencida ? p.aberto : 0), 0);
+    saldo += aberto;
+    vencido += atrasado;
+    abertas.push({ venda, aberto, vencida: atrasado > 0, parcelas });
+  }
+  return { saldo, vencido, abertas: abertas.sort((a, b) => a.venda.criadoEm.localeCompare(b.venda.criadoEm)) };
+}
+
+/** Mesmo dia, `n` meses depois; dia 31 vira o último dia do mês mais curto. */
+export function maisMeses(data: string, n: number) {
+  const [a, m, d] = data.split("-").map(Number);
+  const ultimo = new Date(a, m + n, 0).getDate();
+  return dia(new Date(a, m - 1 + n, Math.min(d, ultimo)));
+}
+
+export type AjusteParcela = { vencimento?: string; valorCentavos?: number };
+/**
+ * Divide o fiado em parcelas mensais. Valor ajustado à mão fica fixo e o resto se divide entre as outras.
+ * `diferenca` diferente de zero: as parcelas não fecham com o total.
+ */
+export function montarParcelas(total: number, n: number, primeira: string, ajustes: Record<number, AjusteParcela> = {}) {
+  const indices = Array.from({ length: n }, (_, i) => i);
+  const livres = indices.filter((i) => ajustes[i]?.valorCentavos === undefined);
+  const resto = Math.max(0, total - indices.reduce((s, i) => s + (ajustes[i]?.valorCentavos ?? 0), 0));
+  const cada = livres.length ? Math.floor(resto / livres.length) : 0;
+  // Os centavos que sobram vão para a primeira parcela livre.
+  const sobra = resto - cada * livres.length;
+  const parcelas = indices.map((i) => ({
+    vencimento: ajustes[i]?.vencimento || maisMeses(primeira, i),
+    valorCentavos: ajustes[i]?.valorCentavos ?? cada + (i === livres[0] ? sobra : 0),
+  }));
+  return { parcelas, diferenca: total - parcelas.reduce((s, p) => s + p.valorCentavos, 0) };
 }
 
 export function contasPorCliente(vendas: Venda[], pagamentos: Pagamento[], hoje: string) {
@@ -200,8 +266,8 @@ export function contasPorCliente(vendas: Venda[], pagamentos: Pagamento[], hoje:
  * Divide o total entre o que foi recebido agora e o que fica no fiado.
  * Só dinheiro pode passar do total: a diferença é troco e não entra no caixa.
  */
-export function fecharConta(total: number, recebido: Partial<Record<Forma, number>>) {
-  const valores = (Object.entries(recebido) as [Forma, number][]).filter(([, v]) => v > 0);
+export function fecharConta(total: number, recebido: Record<Forma, number>) {
+  const valores = Object.entries(recebido).filter(([, v]) => v > 0);
   const soma = valores.reduce((s, [, v]) => s + v, 0);
   const excesso = Math.max(0, soma - total);
   const dinheiro = recebido.dinheiro ?? 0;

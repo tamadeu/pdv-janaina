@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useConfiguracao } from "@/lib/configuracao";
 import { contarPendentes } from "@/lib/db-local";
-import { FORMAS, type Forma } from "@/lib/dominio";
+import { nomeForma, type Forma } from "@/lib/dominio";
 import { abrirGaveta, fecharGaveta, useRota, voltar, type Rota } from "@/lib/rota";
 import { useEstadoSync } from "@/lib/sync";
 import { cn } from "@/lib/utils";
@@ -110,9 +110,9 @@ export function Busca({ valor, onValor, dica }: { valor: string; onValor: (v: st
 export function EscolherForma({ valor, onValor }: { valor: Forma; onValor: (f: Forma) => void }) {
   const { formas } = useConfiguracao();
   return (
-    <ToggleGroup type="single" spacing={2} variant="outline" value={valor} onValueChange={(v) => v && onValor(v as Forma)} className="w-full flex-wrap" aria-label="Forma de pagamento">
+    <ToggleGroup type="single" spacing={2} variant="outline" value={valor} onValueChange={(v) => v && onValor(v)} className="w-full flex-wrap" aria-label="Forma de pagamento">
       {formas.map((f) => (
-        <ToggleGroupItem key={f} value={f} className={ESTILO_FORMA}>{FORMAS[f]}</ToggleGroupItem>
+        <ToggleGroupItem key={f} value={f} className={ESTILO_FORMA}>{nomeForma(f)}</ToggleGroupItem>
       ))}
     </ToggleGroup>
   );

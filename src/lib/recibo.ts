@@ -1,11 +1,20 @@
-import { FORMAS, type Cliente, type Configuracao, type Item, type Pagamento, type Venda } from "./dominio";
+import { nomeForma, nomeParcela, type Cliente, type Configuracao, type Item, type Pagamento, type ParcelaAberta, type Venda } from "./dominio";
 import { db } from "./db-local";
 import { codigoPix, matrizQr } from "./pix";
 import { dataCurta, dataHora, qtd, reais } from "./formato";
 
-export type Recibo = { venda: Venda; itens: Item[]; pagamentos: Pagamento[]; cliente: Cliente | null; fiado: number };
+export type Recibo = { venda: Venda; itens: Item[]; pagamentos: Pagamento[]; cliente: Cliente | null; fiado: number; parcelas: ParcelaAberta[] };
 
-const nomeDaForma = (f: Pagamento["forma"]) => (f === "pix" ? "Pix" : FORMAS[f].toLowerCase());
+const nomeDaForma = (p: Pagamento) => {
+  const nome = nomeForma(p.forma);
+  return (p.forma === "pix" || nome === p.forma ? nome : nome.toLowerCase()) + (p.bomPara ? ` para ${dataCurta(p.bomPara)}` : "");
+};
+
+/** O que o Pix cobra agora: a próxima parcela em aberto ou, sem parcelas, tudo. */
+export function proximaCobranca({ fiado, parcelas }: Pick<Recibo, "fiado" | "parcelas">) {
+  const p = parcelas.length > 1 ? parcelas.find((x) => x.aberto > 0) : undefined;
+  return p ? { valor: p.aberto, parcela: nomeParcela(p) } : { valor: fiado, parcela: null };
+}
 
 /** Parte desta venda quitada por recebimentos avulsos, inclusive crédito que o cliente já tinha. */
 export const abatidoPorAvulsos = ({ venda, pagamentos, fiado }: Recibo) =>
@@ -15,7 +24,7 @@ export const abatidoPorAvulsos = ({ venda, pagamentos, fiado }: Recibo) =>
 export type Negocio = Pick<Configuracao, "nome" | "documento" | "telefone" | "chavePix" | "tipoChavePix" | "titularPix" | "mensagem" | "logoId">;
 export const linhaPix = (chave: string, titular: string | null) => `Pix para pagar: ${chave}${titular ? ` (${titular})` : ""}`;
 
-export function textoDoRecibo({ venda, itens, pagamentos, cliente, fiado }: Recibo, negocio: Negocio) {
+export function textoDoRecibo({ venda, itens, pagamentos, cliente, fiado, parcelas }: Recibo, negocio: Negocio) {
   return [
     `*${negocio.nome}*`,
     `*Pedido nº ${venda.numero}*`,
@@ -26,8 +35,9 @@ export function textoDoRecibo({ venda, itens, pagamentos, cliente, fiado }: Reci
     "",
     venda.descontoCentavos > 0 && `Desconto: ${reais(venda.descontoCentavos)}`,
     `*Total: ${reais(venda.totalCentavos)}*`,
-    ...pagamentos.map((p) => `Pago em ${nomeDaForma(p.forma)}: ${reais(p.valorCentavos)}`),
-    fiado > 0 && `*A pagar: ${reais(fiado)}*${venda.vencimento ? ` até ${dataCurta(venda.vencimento)}` : ""}`,
+    ...pagamentos.map((p) => `Pago em ${nomeDaForma(p)}: ${reais(p.valorCentavos)}`),
+    fiado > 0 && `*A pagar: ${reais(fiado)}*${parcelas.length === 1 && parcelas[0].vencimento ? ` até ${dataCurta(parcelas[0].vencimento)}` : ""}`,
+    ...(parcelas.length > 1 ? parcelas.map((p) => `${nomeParcela(p)}${p.vencimento ? `, ${dataCurta(p.vencimento)}` : ""}: ${p.aberto ? reais(p.aberto) : "paga"}`) : []),
     fiado > 0 && negocio.chavePix && linhaPix(negocio.chavePix, negocio.titularPix),
     negocio.mensagem && `\n${negocio.mensagem}`,
   ].filter((l) => typeof l === "string").join("\n");
@@ -68,7 +78,7 @@ function quebrar(ctx: CanvasRenderingContext2D, texto: string, largura: number) 
 
 /** Percorre o recibo de cima a baixo. Roda duas vezes: uma para medir a altura, outra para valer. */
 function desenhar(ctx: CanvasRenderingContext2D, recibo: Recibo, negocio: Negocio, logo: ImageBitmap | null, folhas: { y: number; altura: number; cor: string }[]) {
-  const { venda, itens, pagamentos, cliente, fiado } = recibo;
+  const { venda, itens, pagamentos, cliente, fiado, parcelas } = recibo;
   ctx.fillStyle = COR.fundo;
   ctx.fillRect(0, 0, LARGURA, ctx.canvas.height);
   for (const f of folhas) {
@@ -159,7 +169,7 @@ function desenhar(ctx: CanvasRenderingContext2D, recibo: Recibo, negocio: Negoci
   fonte(96, 700, PLACA);
   direita(reais(venda.totalCentavos));
   if (pagamentos.length) y += 12;
-  for (const p of pagamentos) par(`Pago em ${nomeDaForma(p.forma)}`, reais(p.valorCentavos));
+  for (const p of pagamentos) par(`Pago em ${nomeDaForma(p)}`, reais(p.valorCentavos));
   const abatido = abatidoPorAvulsos(recibo);
   if (abatido > 0) par("Outros pagamentos", reais(abatido));
   if (venda.observacao) {
@@ -178,13 +188,23 @@ function desenhar(ctx: CanvasRenderingContext2D, recibo: Recibo, negocio: Negoci
     esquerda("Falta pagar", COR.rosaTinta);
     fonte(80, 700, PLACA);
     direita(reais(fiado), COR.rosaTinta);
-    if (venda.vencimento) { y += 56; fonte(42); esquerda(`até ${dataCurta(venda.vencimento)}`, COR.rosaTinta); }
+    if (parcelas.length > 1) {
+      y += 16;
+      for (const p of parcelas) {
+        y += 54;
+        fonte(42);
+        esquerda(`${p.numero ? `${p.numero}ª` : "Cheque devolvido,"}${p.vencimento ? ` até ${dataCurta(p.vencimento)}` : ", sem data"}`, COR.rosaTinta);
+        fonte(42, 600);
+        direita(p.aberto ? reais(p.aberto) : "paga", COR.rosaTinta);
+      }
+    } else if (parcelas[0]?.vencimento) { y += 56; fonte(42); esquerda(`até ${dataCurta(parcelas[0].vencimento)}`, COR.rosaTinta); }
     if (negocio.chavePix) {
       y += 24;
       fonte(42, 600);
       paragrafo(`Pix: ${negocio.chavePix}`, 54, undefined, COR.rosaTinta);
       if (negocio.titularPix) { fonte(38); paragrafo(negocio.titularPix, 48, undefined, COR.rosaTinta); }
-      const codigo = codigoPix(negocio, fiado, venda.numero);
+      const cobranca = proximaCobranca(recibo);
+      const codigo = codigoPix(negocio, cobranca.valor, venda.numero);
       if (codigo) {
         const { lado, escuro } = matrizQr(codigo);
         // Módulo inteiro em pixels, com a margem branca de 4 módulos que os leitores exigem.
@@ -202,7 +222,7 @@ function desenhar(ctx: CanvasRenderingContext2D, recibo: Recibo, negocio: Negoci
         fonte(38);
         ctx.textAlign = "center";
         ctx.fillStyle = COR.rosaTinta;
-        ctx.fillText(`QR Code do Pix, já com ${reais(fiado)}`, LARGURA / 2, y);
+        ctx.fillText(`QR Code do Pix${cobranca.parcela ? ` (${cobranca.parcela})` : ""}, já com ${reais(cobranca.valor)}`, LARGURA / 2, y);
       }
     }
     y += 48;

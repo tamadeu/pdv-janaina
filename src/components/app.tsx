@@ -12,6 +12,7 @@ import { contarPendentes, lerMeta } from "@/lib/db-local";
 import { dataHora } from "@/lib/formato";
 import { ir, useRota } from "@/lib/rota";
 import { entrar, iniciarSync, sair, sincronizar, useEstadoSync } from "@/lib/sync";
+import { renovarAvisos } from "@/lib/avisos";
 import { cn } from "@/lib/utils";
 import { Campo, Gaveta } from "./comuns";
 import { Configuracoes } from "./telas/configuracoes";
@@ -20,6 +21,7 @@ import { Pedido } from "./telas/pedido";
 import { DetalheProduto, FormProduto, ListaProdutos } from "./telas/produtos";
 import { Relatorios } from "./telas/relatorios";
 import { DetalheVenda, ListaVendas } from "./telas/vendas";
+import { Vencimentos } from "./telas/vencimentos";
 import { Vender } from "./telas/vender";
 
 const ABAS = [
@@ -42,6 +44,7 @@ function Tela({ rota }: { rota: Record<string, string> }) {
     case "produto": return <DetalheProduto id={rota.id} />;
     case "produto-form": return <FormProduto id={rota.id} />;
     case "configuracoes": return <Configuracoes />;
+    case "vencimentos": return <Vencimentos />;
     case "relatorios": return <Relatorios />;
     default: return <Vender />;
   }
@@ -52,7 +55,11 @@ export function App() {
   const logado = useLiveQuery(() => lerMeta("logado", false), []);
 
   useEffect(() => registrarServiceWorker(), []);
-  useEffect(() => (logado ? iniciarSync() : undefined), [logado]);
+  useEffect(() => {
+    if (!logado) return;
+    void renovarAvisos();
+    return iniciarSync();
+  }, [logado]);
 
   if (logado === undefined) return null;
   if (!logado) return <Entrar />;

@@ -38,6 +38,8 @@ O banco não tem backup próprio: agende um no Dokploy.
 - **Fotos** ficam na tabela `imagens` do Postgres, então entram no mesmo backup. O aparelho as reduz para JPEG de até 800 px, guarda uma cópia para uso offline e envia por `/api/imagens/:id` depois dos dados.
 - **Configurações** (nome, logo, Pix, prazo do fiado, formas aceitas) são uma linha só em `configuracoes`, sincronizada como as outras tabelas. A senha não fica nelas: é a variável `APP_SENHA`.
 - **Pix** (`src/lib/pix.ts`) é um código estático montado no aparelho, sem integração com banco. O pagamento não dá baixa sozinho no fiado.
+- **Parcelas** ficam em `vendas.parcelas`; sem elas vale `vendas.vencimento`. O que cada parcela ainda deve é calculado em `contaDoCliente`, nunca gravado.
+- **Lembretes**: `src/server/avisos.ts` confere a cada 5 minutos quais aparelhos já passaram da hora escolhida e manda uma notificação por dia (Web Push). As chaves são criadas sozinhas e guardadas na tabela `segredos`. O servidor precisa alcançar a internet e ficar ligado.
 - **Nada é apagado.** Venda é cancelada, recebimento é anulado, produto e cliente são desativados.
 - **Dinheiro em centavos, quantidade em milésimos**, sempre inteiros.
 - **Uma página só.** A tela fica no endereço (`/?tela=clientes`), então o service worker guarda um HTML e nenhuma navegação depende da rede.

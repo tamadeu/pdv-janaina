@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { somarProduto, useCarrinho } from "@/lib/carrinho";
 import { db } from "@/lib/db-local";
 import { saldoPorProduto, totalItem } from "@/lib/dominio";
-import { combina, qtd, reais } from "@/lib/formato";
+import { combina, dia, qtd, reais } from "@/lib/formato";
 import { ir } from "@/lib/rota";
 import { cn } from "@/lib/utils";
 import { FotoProduto } from "../foto";
+import { lerCompromissos } from "./vencimentos";
 import { Busca, Cabecalho, Lista, Vazio } from "../comuns";
 
 const engrenagem = (
@@ -24,6 +25,7 @@ export function Vender() {
     produtos: (await db.produtos.toArray()).filter((p) => p.ativo).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
     saldo: saldoPorProduto(await db.movimentos.toArray()),
   }), []);
+  const urgentes = useLiveQuery(async () => (await lerCompromissos()).filter((c) => c.data <= dia()).length, []) ?? 0;
   const carrinho = useCarrinho();
   if (!dados) return <Cabecalho titulo="Vender" acao={engrenagem} />;
 
@@ -36,6 +38,12 @@ export function Vender() {
     <>
       <Cabecalho titulo="Vender" acao={engrenagem} />
       <div className={cn("grid gap-3 px-4", carrinho.itens.length && "pb-20")}>
+        {urgentes > 0 && (
+          <button className="flex min-h-12 items-center justify-between rounded-lg bg-amarela px-4 text-left font-medium text-amarela-tinta" onClick={() => ir({ tela: "vencimentos" })}>
+            <span>{urgentes} {urgentes === 1 ? "vencimento" : "vencimentos"} até hoje</span>
+            <span className="underline underline-offset-4">Ver</span>
+          </button>
+        )}
         {dados.produtos.length === 0 ? (
           <Vazio titulo="Cadastre o primeiro produto" texto="Os produtos cadastrados aparecem aqui, prontos para vender.">
             <Button onClick={() => ir({ tela: "produto-form" })}>Cadastrar produto</Button>

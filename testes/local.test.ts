@@ -3,7 +3,7 @@ import { beforeEach, expect, it } from "vitest";
 import { contarPendentes, db, gravar, todas } from "@/lib/db-local";
 import { lerConfiguracao } from "@/lib/configuracao";
 import { esquemas } from "@/lib/dominio";
-import { cancelarVenda, registrarVenda, salvarCliente, salvarConfiguracao, salvarProduto } from "@/lib/operacoes";
+import { cancelarVenda, depositarCheque, registrarVenda, salvarCliente, salvarConfiguracao, salvarProduto } from "@/lib/operacoes";
 import { aplicarRecebidas, confirmarLote, montarLote } from "@/lib/sync";
 
 const PRODUTO = { nome: "Sal mineral", codigo: null, categoria: null, unidade: "sc", precoCentavos: 12000, custoCentavos: 9000, estoqueMinimo: 0, imagemId: null, ativo: true };
@@ -15,7 +15,7 @@ beforeEach(async () => {
 });
 
 const vender = (produtoId: string, clienteId: string | null, pix: number) =>
-  registrarVenda({ itens: [{ produtoId, quantidade: 2000, precoCentavos: 12000 }], clienteId, descontoCentavos: 0, recebido: { pix }, vencimento: "2027-01-01", observacao: null });
+  registrarVenda({ itens: [{ produtoId, quantidade: 2000, precoCentavos: 12000 }], clienteId, descontoCentavos: 0, recebido: { pix }, chequePara: null, parcelas: null, vencimento: "2027-01-01", observacao: null });
 
 it("venda baixa o estoque e cancelar devolve", async () => {
   const p = await salvarProduto(PRODUTO, undefined, 10000);
@@ -74,4 +74,25 @@ it("configuração é uma linha só e a edição parcial mantém o resto", async
   expect(await db.configuracoes.count()).toBe(1);
   expect(await lerConfiguracao()).toMatchObject({ nome: "Agro Janaina", chavePix: "67999123456", logoId: antes.logoId, prazoFiadoDias: 60 });
   expect(() => esquemas.configuracoes.parse(antes)).not.toThrow();
+});
+
+it("venda com cheque e fiado em parcelas", async () => {
+  const p = await salvarProduto(PRODUTO);
+  const c = await salvarCliente(CLIENTE);
+  const base = { itens: [{ produtoId: p.id, quantidade: 1000, precoCentavos: 12000 }], descontoCentavos: 0, recebido: { cheque: 3000, Permuta: 1000 }, chequePara: "2027-02-10", vencimento: null, observacao: null };
+  const parcelas = [{ vencimento: "2027-01-10", valorCentavos: 5000 }, { vencimento: "2027-02-10", valorCentavos: 3000 }];
+  await expect(registrarVenda({ ...base, clienteId: c.id, parcelas: [parcelas[0], parcelas[0]] })).rejects.toThrow("não somam");
+  const v = await registrarVenda({ ...base, clienteId: c.id, parcelas });
+  expect(v).toMatchObject({ vencimento: "2027-01-10", parcelas });
+  esquemas.vendas.parse(v);
+  const pagos = await db.pagamentos.toArray();
+  expect(pagos.map((x) => [x.forma, x.valorCentavos, x.bomPara]).sort()).toEqual([["Permuta", 1000, null], ["cheque", 3000, "2027-02-10"]]);
+  await depositarCheque(pagos.find((x) => x.forma === "cheque")!.id);
+  expect((await db.pagamentos.toArray()).filter((x) => x.depositadoEm)).toHaveLength(1);
+});
+
+it("cheque pré-datado exige cliente", async () => {
+  const p = await salvarProduto(PRODUTO);
+  const venda = { itens: [{ produtoId: p.id, quantidade: 1000, precoCentavos: 12000 }], clienteId: null, descontoCentavos: 0, recebido: { cheque: 12000 }, parcelas: null, vencimento: null, observacao: null };
+  await expect(registrarVenda({ ...venda, chequePara: "2027-02-10" })).rejects.toThrow("cliente que deu o cheque");
 });

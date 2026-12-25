@@ -8,11 +8,11 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { useConfiguracao } from "@/lib/configuracao";
 import { db } from "@/lib/db-local";
-import { contaDoCliente, FORMAS, type Venda } from "@/lib/dominio";
+import { contaDoCliente, nomeForma, type ParcelaAberta, type Venda } from "@/lib/dominio";
 import { combina, dataCurta, dataHora, dia, hora, qtd, reais, whatsapp } from "@/lib/formato";
 import { cancelarVenda } from "@/lib/operacoes";
 import { codigoPix } from "@/lib/pix";
-import { abatidoPorAvulsos, mandarRecibo, textoDoRecibo, type Recibo } from "@/lib/recibo";
+import { abatidoPorAvulsos, mandarRecibo, proximaCobranca, textoDoRecibo, type Recibo } from "@/lib/recibo";
 import { abrirGaveta, ir, type Rota } from "@/lib/rota";
 import { cn } from "@/lib/utils";
 import { QrPix } from "../qr-pix";
@@ -77,18 +77,22 @@ export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
     const pagamentos = (await db.pagamentos.where("vendaId").equals(id).toArray()).filter((p) => !p.canceladoEm);
     const cliente = venda.clienteId ? ((await db.clientes.get(venda.clienteId)) ?? null) : null;
     let fiado = 0;
+    let parcelas: ParcelaAberta[] = [];
     if (cliente) {
       const conta = contaDoCliente(
         await db.vendas.where("clienteId").equals(cliente.id).toArray(),
         await db.pagamentos.where("clienteId").equals(cliente.id).toArray(), dia());
-      fiado = conta.abertas.find((a) => a.venda.id === id)?.aberto ?? 0;
+      const aberta = conta.abertas.find((a) => a.venda.id === id);
+      fiado = aberta?.aberto ?? 0;
+      parcelas = aberta?.parcelas ?? [];
     }
-    return { venda, itens: itens.sort((a, b) => a.nome.localeCompare(b.nome)), pagamentos, cliente, fiado };
+    return { venda, itens: itens.sort((a, b) => a.nome.localeCompare(b.nome)), pagamentos, cliente, fiado, parcelas };
   }, [id]);
   const volta: Rota = nova ? {} : { tela: "vendas" };
   if (!recibo) return <><Cabecalho titulo="Venda" volta={volta} />{recibo === null && <p className="px-4">Esta venda não está neste celular.</p>}</>;
-  const { venda, itens, pagamentos, cliente, fiado } = recibo;
-  const pix = codigoPix(configuracao, fiado, venda.numero);
+  const { venda, itens, pagamentos, cliente, fiado, parcelas } = recibo;
+  const cobranca = proximaCobranca(recibo);
+  const pix = codigoPix(configuracao, cobranca.valor, venda.numero);
   const outrosPagamentos = abatidoPorAvulsos(recibo);
 
   return (
@@ -116,15 +120,23 @@ export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
           <dl className="grid gap-1">
             {venda.descontoCentavos > 0 && <Linha nome="Desconto" valor={`− ${reais(venda.descontoCentavos)}`} />}
             <div className="flex items-baseline justify-between"><dt className="text-lg font-semibold">Total</dt><dd className="font-placa text-4xl font-bold">{reais(venda.totalCentavos)}</dd></div>
-            {pagamentos.map((p) => <Linha key={p.id} nome={FORMAS[p.forma]} valor={reais(p.valorCentavos)} />)}
+            {pagamentos.map((p) => <Linha key={p.id} nome={`${nomeForma(p.forma)}${p.bomPara ? ` para ${dataCurta(p.bomPara)}` : ""}`} valor={reais(p.valorCentavos)} />)}
             {!venda.canceladaEm && outrosPagamentos > 0 && <Linha nome="Outros pagamentos" valor={reais(outrosPagamentos)} />}
           </dl>
           {venda.observacao && <p className="whitespace-pre-line">{venda.observacao}</p>}
         </article>
         {fiado > 0 && cliente && (
-          <button className="picote flex items-end justify-between bg-rosa px-4 pb-4 text-left text-rosa-tinta" onClick={() => ir({ tela: "cliente", id: cliente.id })}>
-            <span><span className="block text-lg font-bold">Falta receber</span>{venda.vencimento && <span>até {dataCurta(venda.vencimento)}</span>}</span>
+          <button className="picote grid gap-2 bg-rosa px-4 pb-4 text-left text-rosa-tinta" onClick={() => ir({ tela: "cliente", id: cliente.id })}>
+            <span className="flex items-end justify-between">
+            <span><span className="block text-lg font-bold">Falta receber</span>{parcelas.length === 1 && parcelas[0].vencimento && <span>até {dataCurta(parcelas[0].vencimento)}</span>}</span>
             <span className="font-placa text-3xl font-bold">{reais(fiado)}</span>
+            </span>
+            {parcelas.length > 1 && parcelas.map((p) => (
+              <span key={p.numero} className="flex justify-between border-t border-rosa-tinta/25 pt-2">
+                <span className={cn(p.vencida && p.aberto > 0 && "font-semibold")}>{p.numero ? `${p.numero}ª` : "Cheque devolvido"}, {p.vencimento ? `${p.vencida && p.aberto > 0 ? "venceu em" : "até"} ${dataCurta(p.vencimento)}` : "sem data"}</span>
+                <span className="font-semibold">{p.aberto ? reais(p.aberto) : "paga"}</span>
+              </span>
+            ))}
           </button>
         )}
         {pix && <Button size="lg" variant="outline" onClick={() => abrirGaveta("pix")}><QrCode /> Mostrar QR Code do Pix</Button>}
@@ -146,7 +158,7 @@ export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
           </AlertDialog>
         )}
       </div>
-      {pix && <Gaveta nome="pix" titulo={`Pix de ${reais(fiado)}`} descricao="Confira no seu banco se caiu e registre em Receber, na conta do cliente."><QrPix codigo={pix} /></Gaveta>}
+      {pix && <Gaveta nome="pix" titulo={`Pix de ${reais(cobranca.valor)}${cobranca.parcela ? `, ${cobranca.parcela}` : ""}`} descricao="Confira no seu banco se caiu e registre em Receber, na conta do cliente."><QrPix codigo={pix} /></Gaveta>}
     </>
   );
 }

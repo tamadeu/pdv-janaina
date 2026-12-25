@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { desligarAvisos } from "./avisos";
 import { db, gravarMeta, lerMeta, todas } from "./db-local";
 import { TABELAS, type Mudancas, type RespostaSync } from "./dominio";
 
@@ -207,6 +208,7 @@ export async function entrar(senha: string): Promise<string | null> {
 
 /** Apaga os dados deste aparelho. Quem chama confere antes se há pendentes. */
 export async function sair() {
+  await desligarAvisos().catch(() => {});
   await fetch("/api/login", { method: "DELETE" });
   const tudo = [...todas(), db.imagens, db.meta];
   await db.transaction("rw", tudo, async () => {

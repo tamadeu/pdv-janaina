@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { ChevronRight, QrCode, Trash2, UserPlus } from "lucide-react";
+import { ChevronRight, Minus, Plus, QrCode, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { limparCarrinho, mudarCarrinho, mudarItem, useCarrinho } from "@/lib/carrinho";
 import { useConfiguracao } from "@/lib/configuracao";
 import { db } from "@/lib/db-local";
-import { contaDoCliente, fecharConta, FORMAS, totalItem, type Forma, type Produto } from "@/lib/dominio";
+import { contaDoCliente, fecharConta, montarParcelas, nomeForma, totalItem, type AjusteParcela, type Forma, type Produto } from "@/lib/dominio";
 import { combina, dia, diaMais, lerQuantidade, qtd, reais, textoQuantidade } from "@/lib/formato";
 import { registrarVenda } from "@/lib/operacoes";
 import { codigoPix } from "@/lib/pix";
@@ -24,13 +24,16 @@ const PRAZOS = [15, 30, 60, 90];
 export function Pedido() {
   const carrinho = useCarrinho();
   const rota = useRota();
-  const [recebido, setRecebido] = useState<Partial<Record<Forma, number>>>({});
+  const [recebido, setRecebido] = useState<Record<Forma, number>>({});
   const configuracao = useConfiguracao();
   const { formas, prazoFiadoDias } = configuracao;
   // Só identifica o Pix no extrato do banco; o número que vale é dado ao gravar.
   const proximoNumero = useLiveQuery(async () => ((await db.vendas.orderBy("numero").last())?.numero ?? 0) + 1, []);
   const [vencimentoEscolhido, setVencimento] = useState<string>();
   const vencimento = vencimentoEscolhido ?? (prazoFiadoDias ? diaMais(prazoFiadoDias) : "");
+  const [chequePara, setChequePara] = useState(() => dia());
+  const [vezes, setVezes] = useState(1);
+  const [ajustes, setAjustes] = useState<Record<number, AjusteParcela>>({});
   const [observacao, setObservacao] = useState("");
   const [gravando, setGravando] = useState(false);
   const produtos = useLiveQuery(async () => new Map((await db.produtos.toArray()).map((p) => [p.id, p])), []);
@@ -56,8 +59,19 @@ export function Pedido() {
   const total = Math.max(0, subtotal - carrinho.descontoCentavos);
   const conta = fecharConta(total, recebido);
   const pix = conta.ok && proximoNumero ? codigoPix(configuracao, recebido.pix ?? 0, proximoNumero) : null;
+  const plano = conta.ok && conta.fiado > 0 && vezes > 1 ? montarParcelas(conta.fiado, vezes, vencimento || diaMais(30), ajustes) : null;
+  const planoErrado = !!plano && (plano.diferenca !== 0 || plano.parcelas.some((p) => p.valorCentavos <= 0));
+  const temCheque = (recebido.cheque ?? 0) > 0;
+  const precisaCliente = conta.ok && !cliente && (conta.fiado > 0 || (temCheque && !!chequePara));
   const editando = rota.g === "item" ? carrinho.itens.find((i) => i.produtoId === rota.produto) : undefined;
   const produtoEditado = editando && produtos.get(editando.produtoId);
+
+  // Mudar a primeira data refaz as outras.
+  function mudarVencimento(d: string) {
+    setVencimento(d);
+    setAjustes((a) => Object.fromEntries(Object.entries(a).map(([i, x]) => [i, { valorCentavos: x.valorCentavos }])));
+  }
+  const ajustar = (i: number, mudanca: AjusteParcela) => setAjustes((a) => ({ ...a, [i]: { ...a[i], ...mudanca } }));
 
   function alternar(f: Forma) {
     setRecebido((r) => {
@@ -68,10 +82,10 @@ export function Pedido() {
   }
 
   async function finalizar() {
-    if (conta.ok && conta.fiado > 0 && !cliente) return abrirGaveta("cliente");
+    if (precisaCliente) return abrirGaveta("cliente");
     setGravando(true);
     try {
-      const venda = await registrarVenda({ ...carrinho, recebido, vencimento: vencimento || null, observacao: observacao.trim() || null });
+      const venda = await registrarVenda({ ...carrinho, recebido, chequePara: temCheque ? chequePara || null : null, parcelas: plano?.parcelas ?? null, vencimento: vencimento || null, observacao: observacao.trim() || null });
       ir({ tela: "venda", id: venda.id, nova: "1" }, { trocar: true });
       limparCarrinho();
     } catch (e) {
@@ -92,7 +106,7 @@ export function Pedido() {
                 {cliente.conta.vencido > 0 ? `${reais(cliente.conta.vencido)} vencidos` : cliente.conta.saldo > 0 ? `Já deve ${reais(cliente.conta.saldo)}` : (cliente.propriedade ?? "Sem dívida")}
               </span>
             ) : (
-              <span className="block text-muted-foreground">Só é obrigatório para fiado</span>
+              <span className="block text-muted-foreground">Só é obrigatório para fiado e cheque</span>
             )}
           </span>
           <ChevronRight className="text-muted-foreground" aria-hidden />
@@ -131,15 +145,16 @@ export function Pedido() {
           <div className="flex flex-wrap gap-2">
             {formas.map((f) => (
               <Button key={f} variant="outline" data-state={f in recebido ? "on" : "off"} aria-pressed={f in recebido} className={cn(ESTILO_FORMA, "hover:bg-card data-[state=on]:hover:bg-primary")} onClick={() => alternar(f)}>
-                {FORMAS[f]}
+                {nomeForma(f)}
               </Button>
             ))}
           </div>
-          {(Object.keys(recebido) as Forma[]).map((f) => (
-            <Campo key={f} rotulo={FORMAS[f]}>
+          {Object.keys(recebido).map((f) => (
+            <Campo key={f} rotulo={nomeForma(f)}>
               {(id) => <CampoDinheiro id={id} valor={recebido[f] ?? 0} onValor={(v) => setRecebido((r) => ({ ...r, [f]: v }))} />}
             </Campo>
           ))}
+          {temCheque && <Campo rotulo="Cheque para o dia" dica="No dia, o app lembra de depositar.">{(id) => <Input id={id} type="date" value={chequePara} onChange={(e) => setChequePara(e.target.value)} />}</Campo>}
           {pix && <Button variant="outline" className="border-input bg-card" onClick={() => abrirGaveta("pix")}><QrCode /> Mostrar QR Code de {reais(recebido.pix ?? 0)}</Button>}
           {!conta.ok && <p role="alert" className="font-medium text-destructive">Passa do total em {reais(conta.excesso)}. Só dinheiro pode ter troco.</p>}
           {conta.ok && conta.troco > 0 && <p className="text-lg font-semibold text-pago">Troco: {reais(conta.troco)}</p>}
@@ -151,23 +166,45 @@ export function Pedido() {
               <h2 className="text-xl font-bold">Fica no fiado</h2>
               <span className="font-placa text-3xl font-bold">{reais(conta.fiado)}</span>
             </div>
-            <Campo rotulo="Combinou de pagar até">
-              {(id) => <Input id={id} type="date" min={dia()} value={vencimento} onChange={(e) => setVencimento(e.target.value)} className="border-rosa-tinta/40 text-foreground" />}
+            <div className="flex items-center justify-between">
+              <span className="font-medium">Dividir em</span>
+              <span className="flex items-center gap-1">
+                <Button size="icon" variant="ghost" aria-label="Menos parcelas" disabled={vezes === 1} onClick={() => { setVezes(vezes - 1); setAjustes({}); }}><Minus /></Button>
+                <output className="min-w-10 text-center text-xl font-semibold">{vezes}x</output>
+                <Button size="icon" variant="ghost" aria-label="Mais parcelas" disabled={vezes === 24} onClick={() => { setVezes(vezes + 1); setAjustes({}); }}><Plus /></Button>
+              </span>
+            </div>
+            <Campo rotulo={plano ? "Primeira parcela até" : "Combinou de pagar até"}>
+              {(id) => <Input id={id} type="date" min={dia()} value={plano ? plano.parcelas[0].vencimento : vencimento} onChange={(e) => mudarVencimento(e.target.value)} className="border-rosa-tinta/40 text-foreground" />}
             </Campo>
             <div className="grid grid-cols-4 gap-2">
               {PRAZOS.map((n) => (
-                <Button key={n} size="sm" variant="outline" aria-pressed={vencimento === diaMais(n)} className={cn("h-11 border-rosa-tinta/40 bg-card text-rosa-tinta", vencimento === diaMais(n) && "border-rosa-tinta bg-rosa-tinta text-white")} onClick={() => setVencimento(diaMais(n))}>
+                <Button key={n} size="sm" variant="outline" aria-pressed={vencimento === diaMais(n)} className={cn("h-11 border-rosa-tinta/40 bg-card text-rosa-tinta", vencimento === diaMais(n) && "border-rosa-tinta bg-rosa-tinta text-white")} onClick={() => mudarVencimento(diaMais(n))}>
                   {n} dias
                 </Button>
               ))}
             </div>
+            {plano && (
+              <ol className="grid gap-2">
+                {plano.parcelas.map((p, i) => (
+                  <li key={i} className="grid grid-cols-[2rem_1fr_1fr] items-center gap-2">
+                    <span className="font-semibold">{i + 1}ª</span>
+                    <Input type="date" aria-label={`Vencimento da ${i + 1}ª parcela`} value={p.vencimento} onChange={(e) => (i === 0 ? mudarVencimento(e.target.value) : ajustar(i, { vencimento: e.target.value }))} className="border-rosa-tinta/40 px-2 text-foreground" />
+                    <CampoDinheiro aria-label={`Valor da ${i + 1}ª parcela`} valor={p.valorCentavos} onValor={(v) => ajustar(i, { valorCentavos: v })} className="border-rosa-tinta/40 text-foreground" />
+                  </li>
+                ))}
+              </ol>
+            )}
+            {plano && (planoErrado
+              ? <p role="alert" className="font-semibold">{plano.diferenca > 0 ? `Faltam ${reais(plano.diferenca)} nas parcelas.` : plano.diferenca < 0 ? `As parcelas passam em ${reais(-plano.diferenca)}.` : "Toda parcela precisa ter valor."}</p>
+              : <p>Mude um valor e as outras parcelas se ajustam.</p>)}
           </section>
         )}
 
         <Campo rotulo="Observação">{(id) => <Textarea id={id} maxLength={2000} value={observacao} onChange={(e) => setObservacao(e.target.value)} />}</Campo>
 
-        <Button size="lg" className="h-16" disabled={gravando || !conta.ok} onClick={finalizar}>
-          {conta.ok && conta.fiado > 0 && !cliente ? "Escolher cliente do fiado" : "Finalizar venda"}
+        <Button size="lg" className="h-16" disabled={gravando || !conta.ok || planoErrado} onClick={finalizar}>
+          {precisaCliente ? (conta.ok && conta.fiado > 0 ? "Escolher cliente do fiado" : "Escolher cliente do cheque") : "Finalizar venda"}
         </Button>
         <Button variant="ghost" className="text-destructive" onClick={() => {
           const guardado = carrinho;

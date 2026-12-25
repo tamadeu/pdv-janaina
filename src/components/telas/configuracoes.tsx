@@ -9,11 +9,13 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { lerConfiguracao } from "@/lib/configuracao";
-import { FORMAS, type Forma } from "@/lib/dominio";
+import { FORMAS_PADRAO, nomeForma, type Forma } from "@/lib/dominio";
+import { normalizar } from "@/lib/formato";
 import { deduzirTipo, normalizarChave, TIPOS_CHAVE, type TipoChave } from "@/lib/pix";
 import { salvarConfiguracao } from "@/lib/operacoes";
 import { voltar } from "@/lib/rota";
 import { Cabecalho, Campo, ESTILO_FORMA } from "../comuns";
+import { AvisosNoCelular } from "../avisos";
 import { CampoFoto } from "../foto";
 
 type Dados = Awaited<ReturnType<typeof lerConfiguracao>>;
@@ -36,11 +38,23 @@ function Formulario({ atual }: { atual: Dados }) {
   const [formas, setFormas] = useState<Forma[]>(atual.formas);
   const [tipoEscolhido, setTipo] = useState<TipoChave | null>(atual.tipoChavePix ?? null);
   const tipoChave = tipoEscolhido ?? deduzirTipo(f.chavePix);
+  const [proprias, setProprias] = useState(atual.formas.filter((x) => !FORMAS_PADRAO.includes(x)));
+  const [novaForma, setNovaForma] = useState("");
   const [logoId, setLogoId] = useState(atual.logoId);
   const [logo, setLogo] = useState<ArrayBuffer>();
   const [gravando, setGravando] = useState(false);
   const campo = (k: keyof typeof f) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value })) });
   const limpo = (s: string) => s.trim() || null;
+
+  function criarForma() {
+    const nome = novaForma.trim().replace(/\s+/g, " ");
+    if (!nome) return;
+    const igual = [...FORMAS_PADRAO, ...proprias].some((x) => [x, nomeForma(x)].some((y) => normalizar(y) === normalizar(nome)));
+    if (igual || normalizar(nome) === "fiado") return toast.error(`"${nome}" já existe.`);
+    setProprias([...proprias, nome]);
+    setFormas([...formas, nome]);
+    setNovaForma("");
+  }
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -54,7 +68,7 @@ function Formulario({ atual }: { atual: Dados }) {
     try {
       await salvarConfiguracao({
         nome: f.nome.trim(), documento: limpo(f.documento), telefone: limpo(f.telefone), chavePix: limpo(f.chavePix), titularPix: limpo(f.titularPix),
-        tipoChavePix: f.chavePix.trim() ? tipoChave : null, mensagem: limpo(f.mensagem), logoId, prazoFiadoDias, formas: (Object.keys(FORMAS) as Forma[]).filter((x) => formas.includes(x)),
+        tipoChavePix: f.chavePix.trim() ? tipoChave : null, mensagem: limpo(f.mensagem), logoId, prazoFiadoDias, formas: [...FORMAS_PADRAO, ...proprias].filter((x) => formas.includes(x)),
       }, logo);
       toast.success("Configurações salvas.");
       voltar();
@@ -91,11 +105,18 @@ function Formulario({ atual }: { atual: Dados }) {
         <Campo rotulo="Prazo do fiado, em dias" dica="É a data sugerida em cada venda. Com 0, nenhuma data vem preenchida.">{(i) => <Input id={i} inputMode="numeric" maxLength={3} className="text-right font-semibold" {...campo("prazo")} />}</Campo>
         <div className="grid gap-1.5">
           <p id="formas" className="font-medium">Formas de pagamento aceitas</p>
-          <ToggleGroup type="multiple" spacing={2} variant="outline" value={formas} onValueChange={(v) => setFormas(v as Forma[])} className="w-full flex-wrap" aria-labelledby="formas">
-            {Object.entries(FORMAS).map(([k, nome]) => <ToggleGroupItem key={k} value={k} className={ESTILO_FORMA}>{nome}</ToggleGroupItem>)}
+          <ToggleGroup type="multiple" spacing={2} variant="outline" value={formas} onValueChange={(v) => setFormas(v)} className="w-full flex-wrap" aria-labelledby="formas">
+            {[...FORMAS_PADRAO, ...proprias].map((k) => <ToggleGroupItem key={k} value={k} className={ESTILO_FORMA}>{nomeForma(k)}</ToggleGroupItem>)}
           </ToggleGroup>
         </div>
+        <Campo rotulo="Criar outra forma" dica="O valor conta como recebido na hora. Para tirar uma forma criada, desmarque e salve; as vendas antigas não mudam.">{(i) => (
+          <div className="flex gap-2">
+            <Input id={i} maxLength={40} placeholder="Ex.: Permuta, Vale" value={novaForma} onChange={(e) => setNovaForma(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); criarForma(); } }} />
+            <Button type="button" variant="secondary" onClick={criarForma}>Criar</Button>
+          </div>
+        )}</Campo>
       </section>
+      <AvisosNoCelular />
       <Button size="lg" disabled={gravando}>Salvar configurações</Button>
     </form>
   );

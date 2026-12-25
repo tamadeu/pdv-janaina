@@ -1,4 +1,4 @@
-import { bigint, boolean, customType, date, doublePrecision, index, integer, pgSequence, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, customType, date, doublePrecision, index, integer, jsonb, pgSequence, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 /** Numera cada gravação. O aparelho guarda o último número que viu e pede só o que veio depois. */
@@ -56,6 +56,7 @@ export const vendas = pgTable("vendas", {
   descontoCentavos: integer("desconto_centavos").notNull(),
   totalCentavos: integer("total_centavos").notNull(),
   vencimento: date("vencimento", { mode: "string" }),
+  parcelas: jsonb("parcelas").$type<{ vencimento: string | null; valorCentavos: number }[]>(),
   observacao: text("observacao"),
   canceladaEm: instante("cancelada_em"),
 }, (t) => [index("vendas_seq").on(t.seq), index("vendas_cliente").on(t.clienteId), index("vendas_criado").on(t.criadoEm)]);
@@ -86,7 +87,9 @@ export const pagamentos = pgTable("pagamentos", {
   ...base(),
   clienteId: uuid("cliente_id").references(() => clientes.id),
   vendaId: uuid("venda_id").references(() => vendas.id),
-  forma: text("forma", { enum: ["dinheiro", "pix", "debito", "credito", "cheque"] }).notNull(),
+  forma: text("forma").notNull(),
+  bomPara: date("bom_para", { mode: "string" }),
+  depositadoEm: instante("depositado_em"),
   valorCentavos: integer("valor_centavos").notNull(),
   observacao: text("observacao"),
   canceladoEm: instante("cancelado_em"),
@@ -105,3 +108,17 @@ export const configuracoes = pgTable("configuracoes", {
   prazoFiadoDias: integer("prazo_fiado_dias").notNull(),
   formas: text("formas").array().notNull(),
 }, (t) => [index("configuracoes_seq").on(t.seq)]);
+
+/** Aparelhos que pediram o lembrete diário. Não sincroniza: é assunto do servidor. */
+export const inscricoes = pgTable("inscricoes", {
+  endpoint: text("endpoint").primaryKey(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  hora: integer("hora").notNull(),
+  fuso: text("fuso").notNull(),
+  origem: text("origem").notNull(),
+  ultimoDia: date("ultimo_dia", { mode: "string" }),
+});
+
+/** Chaves geradas pelo próprio servidor na primeira vez que precisa delas. */
+export const segredos = pgTable("segredos", { chave: text("chave").primaryKey(), valor: text("valor").notNull() });

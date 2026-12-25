@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { db } from "@/lib/db-local";
-import { contasPorCliente, FORMAS, resumoDoPeriodo, saldoPorProduto, totalItem } from "@/lib/dominio";
+import { contasPorCliente, nomeForma, resumoDoPeriodo, saldoPorProduto, totalItem } from "@/lib/dominio";
 import { dia, diaMais, qtd, reais } from "@/lib/formato";
 import { ir } from "@/lib/rota";
 import { Cabecalho, Campo, ESTILO_FORMA, Lista } from "../comuns";
@@ -30,12 +30,14 @@ export function Relatorios() {
     const faixa = <T,>(t: { where(c: string): { between(a: string, b: string): { toArray(): Promise<T[]> } } }) => t.where("criadoEm").between(desde, antes).toArray();
     const resumo = resumoDoPeriodo({ vendas: await faixa(db.vendas), itens: await faixa(db.itens), pagamentos: await faixa(db.pagamentos) }, desde, antes);
     const contas = [...contasPorCliente(await db.vendas.toArray(), await db.pagamentos.toArray(), dia()).values()];
+    const cheques = (await db.pagamentos.toArray()).filter((p) => p.bomPara && !p.depositadoEm && !p.canceladoEm);
     const saldo = saldoPorProduto(await db.movimentos.toArray());
     const produtos = await db.produtos.toArray();
     return {
       ...resumo,
       fiado: contas.reduce((s, c) => s + Math.max(0, c.saldo), 0),
       vencido: contas.reduce((s, c) => s + c.vencido, 0),
+      cheques: cheques.reduce((s, p) => s + p.valorCentavos, 0),
       emEstoque: produtos.reduce((s, p) => s + totalItem(p.custoCentavos, Math.max(0, saldo.get(p.id) ?? 0)), 0),
     };
   }, [d1, d2]);
@@ -64,7 +66,7 @@ export function Relatorios() {
               </dl>
             </section>
             <Bloco titulo="Entrou no período" valor={reais(r.recebido)}>
-              {r.formas.map(([f, v]) => <Linha key={f} nome={FORMAS[f]} valor={reais(v)} />)}
+              {r.formas.map(([f, v]) => <Linha key={f} nome={nomeForma(f)} valor={reais(v)} />)}
             </Bloco>
             <section className="grid gap-2">
               <h2 className="text-lg font-bold">Mais vendidos</h2>
@@ -85,6 +87,12 @@ export function Relatorios() {
                 <span><span className="block font-semibold">Fiado a receber</span>{r.vencido > 0 && <span>{reais(r.vencido)} vencidos</span>}</span>
                 <span className="text-xl font-bold">{reais(r.fiado)}</span>
               </button>
+              {r.cheques > 0 && (
+                <button className="flex items-center justify-between rounded-lg bg-amarela px-4 py-3 text-left text-amarela-tinta" onClick={() => ir({ tela: "vencimentos" })}>
+                  <span><span className="block font-semibold">Cheques a depositar</span><span>Já contados em Cheque</span></span>
+                  <span className="text-xl font-bold">{reais(r.cheques)}</span>
+                </button>
+              )}
               <div className="flex justify-between rounded-lg bg-card px-4 py-3"><span className="font-semibold">Estoque a preço de custo</span><span className="text-xl font-bold">{reais(r.emEstoque)}</span></div>
             </section>
           </>

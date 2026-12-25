@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { MapPin, MessageCircle, Navigation, Pencil, Phone, Plus } from "lucide-react";
+import { CalendarClock, MapPin, MessageCircle, Navigation, Pencil, Phone, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -12,11 +12,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { mudarCarrinho } from "@/lib/carrinho";
 import { useConfiguracao } from "@/lib/configuracao";
 import { db } from "@/lib/db-local";
-import { contaDoCliente, contasPorCliente, FORMAS, type Cliente, type Forma } from "@/lib/dominio";
+import { contaDoCliente, contasPorCliente, nomeForma, nomeParcela, type Cliente, type Forma } from "@/lib/dominio";
 import { combina, dataCurta, dataHora, dia, reais, whatsapp } from "@/lib/formato";
 import { anularRecebimento, receberFiado, salvarCliente } from "@/lib/operacoes";
 import { linhaPix } from "@/lib/recibo";
-import { abrirGaveta, fecharGaveta, ir, voltar } from "@/lib/rota";
+import { abrirGaveta, fecharGaveta, ir, useRota, voltar } from "@/lib/rota";
 import { cn } from "@/lib/utils";
 import { Busca, Cabecalho, Campo, CampoDinheiro, EscolherForma, Gaveta, Lista, Vazio } from "../comuns";
 
@@ -51,6 +51,7 @@ export function ListaClientes() {
                 <span className="font-placa text-3xl font-bold">{reais(dados.total)}</span>
               </button>
             )}
+            {dados.total > 0 && <Button variant="secondary" onClick={() => ir({ tela: "vencimentos" })}><CalendarClock /> Vencimentos e lembretes</Button>}
             <Busca valor={busca} onValor={setBusca} dica="Buscar por nome, fazenda ou cidade" />
             {visiveis.length === 0 && <p className="py-6 text-muted-foreground">Nenhum cliente encontrado.</p>}
             <Lista>
@@ -96,7 +97,7 @@ export function DetalheCliente({ id }: { id: string }) {
   if (!dados) return <><Cabecalho titulo="Cliente" volta={volta} />{dados === null && <p className="px-4">Este cliente não está neste celular.</p>}</>;
   const { cliente: c, conta, avulsos, vendas } = dados;
   const zap = whatsapp(c.telefone);
-  const cobranca = `Olá, ${c.nome.split(" ")[0]}! Sua conta comigo está em ${reais(conta.saldo)}.\n\n${conta.abertas.map((a) => `Pedido nº ${a.venda.numero}, de ${dataCurta(dia(new Date(a.venda.criadoEm)))}: ${reais(a.aberto)}${a.venda.vencimento ? ` (até ${dataCurta(a.venda.vencimento)})` : ""}`).join("\n")}${chavePix ? `\n\n${linhaPix(chavePix, titularPix)}` : ""}`;
+  const cobranca = `Olá, ${c.nome.split(" ")[0]}! Sua conta comigo está em ${reais(conta.saldo)}.\n\n${conta.abertas.map((a) => `Pedido nº ${a.venda.numero}, de ${dataCurta(dia(new Date(a.venda.criadoEm)))}: ${reais(a.aberto)}${a.parcelas.filter((p) => p.aberto > 0 && p.vencimento).map((p) => (p.total > 1 || !p.numero ? `\n  ${nomeParcela(p)}, até ${dataCurta(p.vencimento!)}: ${reais(p.aberto)}` : ` (até ${dataCurta(p.vencimento!)})`)).join("")}`).join("\n")}${chavePix ? `\n\n${linhaPix(chavePix, titularPix)}` : ""}`;
   const fechadas = vendas.filter((v) => !conta.abertas.some((a) => a.venda.id === v.id)).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
 
   return (
@@ -138,9 +139,13 @@ export function DetalheCliente({ id }: { id: string }) {
 
         {conta.abertas.length > 0 && (
           <Secao titulo="Em aberto">
-            {conta.abertas.map(({ venda: v, aberto, vencida }) => (
-              <LinhaVenda key={v.id} id={v.id} titulo={`Nº ${v.numero}, ${dataCurta(dia(new Date(v.criadoEm)))}`} detalhe={v.vencimento ? `${vencida ? "Venceu" : "Vence"} em ${dataCurta(v.vencimento)}` : "Sem data combinada"} alerta={vencida} valor={aberto} />
-            ))}
+            {conta.abertas.map(({ venda: v, aberto, vencida, parcelas }) => {
+              const abertas = parcelas.filter((p) => p.aberto > 0);
+              const prox = abertas.find((p) => p.vencimento);
+              const contadas = abertas.filter((p) => p.numero);
+              const faltam = abertas.some((p) => !p.numero) ? "Cheque devolvido. " : contadas[0]?.total > 1 ? `Faltam ${contadas.length} de ${contadas[0].total} parcelas. ` : "";
+              return <LinhaVenda key={v.id} id={v.id} titulo={`Nº ${v.numero}, ${dataCurta(dia(new Date(v.criadoEm)))}`} detalhe={`${faltam}${prox ? `${prox.vencida ? "Venceu" : "Vence"} em ${dataCurta(prox.vencimento!)}` : "Sem data combinada"}`} alerta={vencida} valor={aberto} />;
+            })}
           </Secao>
         )}
         {avulsos.length > 0 && (
@@ -149,7 +154,7 @@ export function DetalheCliente({ id }: { id: string }) {
               <li key={p.id} className="flex items-center gap-2 py-1 pr-2 pl-4">
                 <span className="min-w-0 flex-1">
                   <span className={cn("block font-semibold", p.canceladoEm && "text-muted-foreground line-through")}>{reais(p.valorCentavos)}</span>
-                  <span className="block text-muted-foreground">{FORMAS[p.forma]}, {dataHora(p.criadoEm)}</span>
+                  <span className="block text-muted-foreground">{nomeForma(p.forma)}{p.bomPara && ` para ${dataCurta(p.bomPara)}`}, {dataHora(p.criadoEm)}</span>
                 </span>
                 {p.canceladoEm ? <span className="p-3 text-sm text-muted-foreground">Anulado</span> : (
                   <AlertDialog>
@@ -196,7 +201,9 @@ const LinhaVenda = ({ id, titulo, detalhe, valor, alerta }: { id: string; titulo
 );
 
 function Receber({ clienteId, saldo }: { clienteId: string; saldo: number }) {
-  const [valor, setValor] = useState(Math.max(0, saldo));
+  // Vindo de Vencimentos, já traz o valor da parcela.
+  const [valor, setValor] = useState(Number(useRota().valor) || Math.max(0, saldo));
+  const [chequePara, setChequePara] = useState(() => dia());
   const { formas } = useConfiguracao();
   const [escolhida, setForma] = useState<Forma>();
   const forma = escolhida ?? (formas.includes("pix") ? "pix" : formas[0]);
@@ -205,12 +212,13 @@ function Receber({ clienteId, saldo }: { clienteId: string; saldo: number }) {
     <form className="grid gap-4" onSubmit={async (e) => {
       e.preventDefault();
       setGravando(true);
-      await receberFiado(clienteId, forma, valor);
+      await receberFiado(clienteId, forma, valor, chequePara || null);
       toast.success(`${reais(valor)} recebidos.`);
       fecharGaveta();
     }}>
-      <Campo rotulo="Valor recebido" dica="Abate primeiro as vendas mais antigas.">{(id) => <CampoDinheiro id={id} valor={valor} onValor={setValor} className="h-14 text-2xl" />}</Campo>
+      <Campo rotulo="Valor recebido" dica="Abate primeiro o que vence antes.">{(id) => <CampoDinheiro id={id} valor={valor} onValor={setValor} className="h-14 text-2xl" />}</Campo>
       <EscolherForma valor={forma} onValor={setForma} />
+      {forma === "cheque" && <Campo rotulo="Cheque para o dia" dica="No dia, o app lembra de depositar.">{(id) => <Input id={id} type="date" value={chequePara} onChange={(e) => setChequePara(e.target.value)} />}</Campo>}
       {valor > 0 && valor !== saldo && <p className="font-medium">{valor < saldo ? `Ainda fica devendo ${reais(saldo - valor)}.` : `Passa da dívida: ${reais(valor - saldo)} ficam como crédito do cliente.`}</p>}
       <Button size="lg" disabled={!valor || gravando}>Confirmar recebimento</Button>
     </form>

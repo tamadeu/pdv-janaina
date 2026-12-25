@@ -3,7 +3,9 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Mudancas, Produto } from "@/lib/dominio";
 import { esquemas } from "@/lib/dominio";
+import { avisarVencimentos, chavesPush } from "@/server/avisos";
 import { banco } from "@/server/db";
+import { inscricoes } from "@/server/schema";
 import { enviar, receber } from "@/server/sincronizar";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -58,5 +60,29 @@ describe.skipIf(!url)("sincronização no Postgres", () => {
     const p = produto("Órfão", "2026-01-01T00:00:00.000Z");
     await expect(receber({ produtos: [p], movimentos: [{ id: crypto.randomUUID(), criadoEm: p.criadoEm, atualizadoEm: p.criadoEm, produtoId: crypto.randomUUID(), vendaId: null, tipo: "ajuste", quantidade: 1, custoCentavos: null, observacao: null }] })).rejects.toThrow();
     expect((await pedir(cursor)).mudancas).toEqual({});
+  });
+
+  it("lembrete sai uma vez por dia, depois da hora, no fuso do aparelho; falha tenta de novo", async () => {
+    const hora = "2026-01-01T00:00:00.000Z";
+    const base = { criadoEm: hora, atualizadoEm: hora };
+    const [c, v] = [crypto.randomUUID(), crypto.randomUUID()];
+    const parcelas = [{ vencimento: "2027-01-10", valorCentavos: 600 }, { vencimento: "2027-02-10", valorCentavos: 400 }];
+    await receber({
+      clientes: [{ ...base, id: c, nome: "Antônio", propriedade: null, telefone: null, municipio: null, referencia: null, latitude: null, longitude: null, observacao: null, ativo: true }],
+      vendas: [{ ...base, id: v, numero: 1, clienteId: c, subtotalCentavos: 1000, descontoCentavos: 0, totalCentavos: 1000, vencimento: "2027-01-10", parcelas, observacao: null, canceladaEm: null }],
+    });
+    expect((await pedir(0)).mudancas.vendas![0].parcelas).toEqual(parcelas);
+    await banco().insert(inscricoes).values({ endpoint: "https://x/1", p256dh: "k", auth: "a", hora: 7, fuso: "America/Sao_Paulo", origem: "https://pdv" });
+    const enviados: string[] = [];
+    const enviar = async (_: unknown, a: { titulo: string }) => (enviados.push(a.titulo), true);
+    await avisarVencimentos(new Date("2027-01-10T09:59:00Z"), enviar); // 6h59 em São Paulo
+    expect(enviados).toEqual([]);
+    await avisarVencimentos(new Date("2027-01-10T10:00:00Z"), async () => { throw new Error("fora do ar"); });
+    await avisarVencimentos(new Date("2027-01-10T10:05:00Z"), enviar);
+    await avisarVencimentos(new Date("2027-01-10T10:10:00Z"), enviar);
+    expect(enviados).toEqual(["1 vencimento entre hoje e amanhã"]);
+    await avisarVencimentos(new Date("2027-01-12T12:00:00Z"), enviar);
+    expect(enviados).toHaveLength(1);
+    expect(await chavesPush()).toEqual(await chavesPush());
   });
 });

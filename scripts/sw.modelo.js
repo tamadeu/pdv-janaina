@@ -27,3 +27,20 @@ self.addEventListener("fetch", (e) => {
   if (!ARQUIVOS.includes(chave) || e.request.headers.has("RSC")) return;
   e.respondWith(caches.open(CACHE).then((c) => c.match(chave)).then((r) => r ?? fetch(e.request)));
 });
+
+self.addEventListener("push", (e) => {
+  const { titulo, corpo } = e.data?.json() ?? { titulo: "PDV Janaina", corpo: "" };
+  e.waitUntil(self.registration.showNotification(titulo, { body: corpo, icon: "/icone-192.png", lang: "pt-BR", tag: "vencimentos" }));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const destino = "/?tela=vencimentos";
+  e.waitUntil(
+    self.clients.matchAll({ type: "window" }).then(async ([aberta]) => {
+      if (!aberta) return self.clients.openWindow(destino);
+      await aberta.focus();
+      return aberta.navigate(destino);
+    }),
+  );
+});

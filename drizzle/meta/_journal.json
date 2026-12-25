@@ -29,6 +29,13 @@
       "when": 1798158822551,
       "tag": "0003_tipo_chave_pix",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798161728353,
+      "tag": "0004_parcelas_cheques_avisos",
+      "breakpoints": true
     }
   ]
 }
