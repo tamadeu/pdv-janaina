@@ -1,0 +1,125 @@
+import { db, gravar, todas } from "./db-local";
+import { fecharConta, totalItem, type Cliente, type Forma, type Item, type Movimento, type Pagamento, type Produto, type Venda } from "./dominio";
+
+const novo = () => {
+  const agora = new Date().toISOString();
+  return { id: crypto.randomUUID(), criadoEm: agora, atualizadoEm: agora };
+};
+type Dados<T> = Omit<T, "id" | "criadoEm" | "atualizadoEm">;
+
+export async function salvarProduto(dados: Dados<Produto>, atual?: Produto, estoqueInicial = 0) {
+  const produto: Produto = { ...(atual ?? novo()), ...dados };
+  const movimentos: Movimento[] =
+    !atual && estoqueInicial > 0
+      ? [{ ...novo(), produtoId: produto.id, vendaId: null, tipo: "entrada", quantidade: estoqueInicial, custoCentavos: dados.custoCentavos, observacao: "Estoque inicial" }]
+      : [];
+  await gravar({ produtos: [produto], movimentos });
+  return produto;
+}
+
+export async function salvarCliente(dados: Dados<Cliente>, atual?: Cliente) {
+  const cliente: Cliente = { ...(atual ?? novo()), ...dados };
+  await gravar({ clientes: [cliente] });
+  return cliente;
+}
+
+/** Entrada soma ao estoque e, se veio custo, atualiza o custo do produto. */
+export async function darEntrada(produto: Produto, quantidade: number, custoCentavos: number | null) {
+  await gravar({
+    produtos: custoCentavos !== null && custoCentavos !== produto.custoCentavos ? [{ ...produto, custoCentavos }] : [],
+    movimentos: [{ ...novo(), produtoId: produto.id, vendaId: null, tipo: "entrada", quantidade, custoCentavos, observacao: null }],
+  });
+}
+
+/** Contagem: registra a diferença entre o que o sistema achava e o que há na prateleira. */
+export async function acertarContagem(produto: Produto, contado: number) {
+  await db.transaction("rw", todas(), async () => {
+    const movimentos = await db.movimentos.where("produtoId").equals(produto.id).toArray();
+    const diferenca = contado - movimentos.reduce((s, m) => s + m.quantidade, 0);
+    if (diferenca === 0) return;
+    await gravar({
+      movimentos: [{ ...novo(), produtoId: produto.id, vendaId: null, tipo: "ajuste", quantidade: diferenca, custoCentavos: null, observacao: "Contagem" }],
+    });
+  });
+}
+
+export type ItemCarrinho = { produtoId: string; quantidade: number; precoCentavos: number };
+
+export async function registrarVenda(entrada: {
+  itens: ItemCarrinho[];
+  clienteId: string | null;
+  descontoCentavos: number;
+  recebido: Partial<Record<Forma, number>>;
+  vencimento: string | null;
+  observacao: string | null;
+}): Promise<Venda> {
+  if (!entrada.itens.length) throw new Error("Adicione pelo menos um produto.");
+  return db.transaction("rw", todas(), async () => {
+    const cabecalho = novo();
+    const produtos = await db.produtos.bulkGet(entrada.itens.map((i) => i.produtoId));
+    const itens: Item[] = entrada.itens.map((i, n) => {
+      const p = produtos[n];
+      if (!p) throw new Error("Um produto do carrinho não existe mais. Remova e tente de novo.");
+      return {
+        ...novo(), vendaId: cabecalho.id, produtoId: p.id, nome: p.nome, unidade: p.unidade,
+        quantidade: i.quantidade, precoCentavos: i.precoCentavos, custoCentavos: p.custoCentavos,
+        totalCentavos: totalItem(i.precoCentavos, i.quantidade),
+      };
+    });
+    const subtotalCentavos = itens.reduce((s, i) => s + i.totalCentavos, 0);
+    if (entrada.descontoCentavos > subtotalCentavos) throw new Error("O desconto é maior que a venda.");
+    const totalCentavos = subtotalCentavos - entrada.descontoCentavos;
+    const conta = fecharConta(totalCentavos, entrada.recebido);
+    if (!conta.ok) throw new Error("O valor recebido passa do total. Só dinheiro pode ter troco.");
+    if (conta.fiado > 0 && !entrada.clienteId) throw new Error("Escolha o cliente para deixar no fiado.");
+
+    const ultima = await db.vendas.orderBy("numero").last();
+    const venda: Venda = {
+      ...cabecalho, numero: (ultima?.numero ?? 0) + 1, clienteId: entrada.clienteId,
+      subtotalCentavos, descontoCentavos: entrada.descontoCentavos, totalCentavos,
+      vencimento: conta.fiado > 0 ? entrada.vencimento : null, observacao: entrada.observacao, canceladaEm: null,
+    };
+    await gravar({
+      vendas: [venda],
+      itens,
+      movimentos: itens.map((i) => ({
+        ...novo(), produtoId: i.produtoId, vendaId: venda.id, tipo: "venda" as const,
+        quantidade: -i.quantidade, custoCentavos: null, observacao: null,
+      })),
+      pagamentos: conta.pagamentos.map((p) => ({
+        ...novo(), clienteId: entrada.clienteId, vendaId: venda.id, forma: p.forma,
+        valorCentavos: p.valorCentavos, observacao: null, canceladoEm: null,
+      })),
+    });
+    return venda;
+  });
+}
+
+/** Devolve os itens ao estoque e anula o que foi recebido na própria venda. */
+export async function cancelarVenda(id: string) {
+  await db.transaction("rw", todas(), async () => {
+    const venda = await db.vendas.get(id);
+    if (!venda || venda.canceladaEm) return;
+    const agora = new Date().toISOString();
+    const itens = await db.itens.where("vendaId").equals(id).toArray();
+    const pagamentos = await db.pagamentos.where("vendaId").equals(id).toArray();
+    await gravar({
+      vendas: [{ ...venda, canceladaEm: agora }],
+      movimentos: itens.map((i) => ({
+        ...novo(), produtoId: i.produtoId, vendaId: id, tipo: "cancelamento" as const,
+        quantidade: i.quantidade, custoCentavos: null, observacao: null,
+      })),
+      pagamentos: pagamentos.map((p) => ({ ...p, canceladoEm: agora })),
+    });
+  });
+}
+
+export async function receberFiado(clienteId: string, forma: Forma, valorCentavos: number) {
+  const pagamento: Pagamento = { ...novo(), clienteId, vendaId: null, forma, valorCentavos, observacao: null, canceladoEm: null };
+  await gravar({ pagamentos: [pagamento] });
+}
+
+export async function anularRecebimento(id: string) {
+  const p = await db.pagamentos.get(id);
+  if (p && !p.canceladoEm) await gravar({ pagamentos: [{ ...p, canceladoEm: new Date().toISOString() }] });
+}

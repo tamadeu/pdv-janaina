@@ -1,0 +1,105 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Paleta do talão de pedidos: tinta azul de carbono, via rosa para o fiado, via amarela para avisos. */
+:root {
+  --background: #e8edf5;
+  --foreground: #141d47;
+  --card: #ffffff;
+  --card-foreground: #141d47;
+  --popover: #ffffff;
+  --popover-foreground: #141d47;
+  --primary: #22338f;
+  --primary-foreground: #ffffff;
+  --secondary: #d5def0;
+  --secondary-foreground: #141d47;
+  --muted: #dbe2ee;
+  --muted-foreground: #4b5677;
+  --accent: #dfe7f7;
+  --accent-foreground: #141d47;
+  --destructive: #b01e2e;
+  --border: #b9c4da;
+  --input: #8f9cba;
+  --ring: #22338f;
+  --radius: 0.5rem;
+  --rosa: #fbd0db;
+  --rosa-tinta: #7a1035;
+  --amarela: #ffe48a;
+  --amarela-tinta: #4d3a00;
+  --pago: #0f6238;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-rosa: var(--rosa);
+  --color-rosa-tinta: var(--rosa-tinta);
+  --color-amarela: var(--amarela);
+  --color-amarela-tinta: var(--amarela-tinta);
+  --color-pago: var(--pago);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --font-sans: "Barlow", system-ui, sans-serif;
+  --font-placa: "Barlow Semi Condensed", "Barlow", system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+    font-variant-numeric: tabular-nums;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1,
+  h2 {
+    @apply font-placa;
+  }
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+}
+
+/* Folha destacada do talão: picote em cima. */
+@utility picote {
+  --furo: 5px;
+  padding-top: 1.25rem;
+  -webkit-mask: radial-gradient(circle var(--furo) at 50% 0, transparent 98%, #000) repeat-x 50% 0 / 16px 100%;
+  mask: radial-gradient(circle var(--furo) at 50% 0, transparent 98%, #000) repeat-x 50% 0 / 16px 100%;
+}
+
+@utility rodape-seguro {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

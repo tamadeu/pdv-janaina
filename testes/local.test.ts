@@ -1,0 +1,55 @@
+import "fake-indexeddb/auto";
+import { beforeEach, expect, it } from "vitest";
+import { db, gravar, todas } from "@/lib/db-local";
+import { cancelarVenda, registrarVenda, salvarCliente, salvarProduto } from "@/lib/operacoes";
+import { aplicarRecebidas, confirmarLote, montarLote } from "@/lib/sync";
+
+const PRODUTO = { nome: "Sal mineral", codigo: null, categoria: null, unidade: "sc", precoCentavos: 12000, custoCentavos: 9000, estoqueMinimo: 0, ativo: true };
+const CLIENTE = { nome: "João", propriedade: null, telefone: null, municipio: null, referencia: null, latitude: null, longitude: null, observacao: null, ativo: true };
+const estoque = async (id: string) => (await db.movimentos.where("produtoId").equals(id).toArray()).reduce((s, m) => s + m.quantidade, 0);
+
+beforeEach(async () => {
+  for (const t of todas()) await t.clear();
+});
+
+const vender = (produtoId: string, clienteId: string | null, pix: number) =>
+  registrarVenda({ itens: [{ produtoId, quantidade: 2000, precoCentavos: 12000 }], clienteId, descontoCentavos: 0, recebido: { pix }, vencimento: "2027-01-01", observacao: null });
+
+it("venda baixa o estoque e cancelar devolve", async () => {
+  const p = await salvarProduto(PRODUTO, undefined, 10000);
+  const c = await salvarCliente(CLIENTE);
+  const v = await vender(p.id, c.id, 10000);
+  expect(v).toMatchObject({ numero: 1, totalCentavos: 24000, vencimento: "2027-01-01" });
+  expect(await estoque(p.id)).toBe(8000);
+  await cancelarVenda(v.id);
+  await cancelarVenda(v.id);
+  expect(await estoque(p.id)).toBe(10000);
+  expect((await db.pagamentos.toArray()).every((x) => x.canceladoEm)).toBe(true);
+});
+
+it("fiado sem cliente não grava nada", async () => {
+  const p = await salvarProduto(PRODUTO);
+  await expect(vender(p.id, null, 0)).rejects.toThrow("Escolha o cliente");
+  expect(await db.vendas.count()).toBe(0);
+});
+
+it("linha alterada durante o envio continua na fila", async () => {
+  const p = await salvarProduto(PRODUTO);
+  const lote = await montarLote();
+  await salvarProduto({ ...PRODUTO, precoCentavos: 13000 }, p);
+  await confirmarLote(lote);
+  expect(await db.pendentes.count()).toBe(1);
+  await confirmarLote(await montarLote());
+  expect(await db.pendentes.count()).toBe(0);
+});
+
+it("versão antiga do servidor não apaga a edição local; a nova vence", async () => {
+  const c = await salvarCliente(CLIENTE);
+  const gravado = (await db.clientes.get(c.id))!;
+  await gravar({ clientes: [{ ...gravado, nome: "Local" }] });
+  await aplicarRecebidas({ clientes: [gravado] });
+  expect((await db.clientes.get(c.id))!.nome).toBe("Local");
+  await aplicarRecebidas({ clientes: [{ ...gravado, nome: "Servidor", atualizadoEm: "2099-01-01T00:00:00.000Z" }] });
+  expect((await db.clientes.get(c.id))!.nome).toBe("Servidor");
+  expect(await db.pendentes.count()).toBe(0);
+});

@@ -1,0 +1,82 @@
+import { bigint, boolean, date, doublePrecision, index, integer, pgSequence, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+
+/** Numera cada gravação. O aparelho guarda o último número que viu e pede só o que veio depois. */
+export const syncSeq = pgSequence("sync_seq");
+
+const instante = (nome: string) => timestamp(nome, { withTimezone: true, precision: 3 });
+const base = () => ({
+  id: uuid("id").primaryKey(),
+  criadoEm: instante("criado_em").notNull(),
+  atualizadoEm: instante("atualizado_em").notNull(),
+  seq: bigint("seq", { mode: "number" }).notNull().default(sql`nextval('sync_seq')`),
+});
+
+export const produtos = pgTable("produtos", {
+  ...base(),
+  nome: text("nome").notNull(),
+  codigo: text("codigo"),
+  categoria: text("categoria"),
+  unidade: text("unidade").notNull(),
+  precoCentavos: integer("preco_centavos").notNull(),
+  custoCentavos: integer("custo_centavos").notNull(),
+  estoqueMinimo: integer("estoque_minimo").notNull(),
+  ativo: boolean("ativo").notNull(),
+}, (t) => [index("produtos_seq").on(t.seq)]);
+
+export const clientes = pgTable("clientes", {
+  ...base(),
+  nome: text("nome").notNull(),
+  propriedade: text("propriedade"),
+  telefone: text("telefone"),
+  municipio: text("municipio"),
+  referencia: text("referencia"),
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
+  observacao: text("observacao"),
+  ativo: boolean("ativo").notNull(),
+}, (t) => [index("clientes_seq").on(t.seq)]);
+
+export const vendas = pgTable("vendas", {
+  ...base(),
+  numero: integer("numero").notNull(),
+  clienteId: uuid("cliente_id").references(() => clientes.id),
+  subtotalCentavos: integer("subtotal_centavos").notNull(),
+  descontoCentavos: integer("desconto_centavos").notNull(),
+  totalCentavos: integer("total_centavos").notNull(),
+  vencimento: date("vencimento", { mode: "string" }),
+  observacao: text("observacao"),
+  canceladaEm: instante("cancelada_em"),
+}, (t) => [index("vendas_seq").on(t.seq), index("vendas_cliente").on(t.clienteId), index("vendas_criado").on(t.criadoEm)]);
+
+export const itens = pgTable("itens", {
+  ...base(),
+  vendaId: uuid("venda_id").notNull().references(() => vendas.id),
+  produtoId: uuid("produto_id").notNull().references(() => produtos.id),
+  nome: text("nome").notNull(),
+  unidade: text("unidade").notNull(),
+  quantidade: integer("quantidade").notNull(),
+  precoCentavos: integer("preco_centavos").notNull(),
+  custoCentavos: integer("custo_centavos").notNull(),
+  totalCentavos: integer("total_centavos").notNull(),
+}, (t) => [index("itens_seq").on(t.seq), index("itens_venda").on(t.vendaId)]);
+
+export const movimentos = pgTable("movimentos", {
+  ...base(),
+  produtoId: uuid("produto_id").notNull().references(() => produtos.id),
+  vendaId: uuid("venda_id").references(() => vendas.id),
+  tipo: text("tipo", { enum: ["entrada", "venda", "cancelamento", "ajuste"] }).notNull(),
+  quantidade: integer("quantidade").notNull(),
+  custoCentavos: integer("custo_centavos"),
+  observacao: text("observacao"),
+}, (t) => [index("movimentos_seq").on(t.seq), index("movimentos_produto").on(t.produtoId)]);
+
+export const pagamentos = pgTable("pagamentos", {
+  ...base(),
+  clienteId: uuid("cliente_id").references(() => clientes.id),
+  vendaId: uuid("venda_id").references(() => vendas.id),
+  forma: text("forma", { enum: ["dinheiro", "pix", "debito", "credito", "cheque"] }).notNull(),
+  valorCentavos: integer("valor_centavos").notNull(),
+  observacao: text("observacao"),
+  canceladoEm: instante("cancelado_em"),
+}, (t) => [index("pagamentos_seq").on(t.seq), index("pagamentos_cliente").on(t.clienteId)]);

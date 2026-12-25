@@ -1,0 +1,167 @@
+import { useSyncExternalStore } from "react";
+import { db, gravarMeta, lerMeta, todas } from "./db-local";
+import { TABELAS, type Mudancas, type RespostaSync } from "./dominio";
+
+export type EstadoSync = "parado" | "enviando" | "sem-conexao" | "sessao" | "erro";
+let estado: EstadoSync = "parado";
+const ouvintes = new Set<() => void>();
+const mudar = (e: EstadoSync) => {
+  estado = e;
+  ouvintes.forEach((f) => f());
+};
+export const useEstadoSync = () =>
+  useSyncExternalStore(
+    (f) => (ouvintes.add(f), () => void ouvintes.delete(f)),
+    () => estado,
+    () => "parado" as EstadoSync,
+  );
+
+const LOTE = 400;
+
+/** Próximo lote na ordem das tabelas, para que o pai nunca suba depois do filho. */
+export async function montarLote(): Promise<Mudancas> {
+  const pendentes = await db.pendentes.toArray();
+  const lote: Mudancas = {};
+  let vagas = LOTE;
+  for (const tabela of TABELAS) {
+    const ids = pendentes.filter((p) => p.tabela === tabela).slice(0, vagas).map((p) => p.id);
+    if (!ids.length) continue;
+    vagas -= ids.length;
+    lote[tabela] = (await db.table(tabela).bulkGet(ids)).filter(Boolean) as never;
+    if (vagas <= 0) break;
+  }
+  return lote;
+}
+
+/** Tira da fila o que subiu, a não ser que a linha tenha mudado enquanto subia. */
+export async function confirmarLote(lote: Mudancas) {
+  await db.transaction("rw", todas(), async () => {
+    for (const tabela of TABELAS)
+      for (const enviada of lote[tabela] ?? []) {
+        const atual = await db.table(tabela).get(enviada.id);
+        if (!atual || atual.atualizadoEm === enviada.atualizadoEm) await db.pendentes.delete([tabela, enviada.id]);
+      }
+  });
+}
+
+/** Vale a versão mais nova, a mesma regra do servidor. */
+export async function aplicarRecebidas(mudancas: Mudancas) {
+  await db.transaction("rw", todas(), async () => {
+    for (const tabela of TABELAS) {
+      const linhas = mudancas[tabela];
+      if (!linhas?.length) continue;
+      const atuais = await db.table(tabela).bulkGet(linhas.map((l) => l.id));
+      const novas = linhas.filter((l, i) => !atuais[i] || l.atualizadoEm > atuais[i].atualizadoEm);
+      await db.table(tabela).bulkPut(novas);
+      await db.pendentes.bulkDelete(novas.map((l) => [tabela, l.id] as [typeof tabela, string]));
+    }
+  });
+}
+
+class SessaoVencida extends Error {}
+
+async function rodada() {
+  for (;;) {
+    const lote = await montarLote();
+    const enviadas = TABELAS.reduce((n, t) => n + (lote[t]?.length ?? 0), 0);
+    const cursor = await lerMeta("cursor", 0);
+    const r = await fetch("/api/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cursor, mudancas: lote }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (r.status === 401) throw new SessaoVencida();
+    if (!r.ok) throw new Error(`sync ${r.status}`);
+    const resposta = (await r.json()) as RespostaSync;
+    await confirmarLote(lote);
+    await aplicarRecebidas(resposta.mudancas);
+    await gravarMeta("cursor", resposta.cursor);
+    if (!resposta.mais && enviadas < LOTE) break;
+  }
+  await gravarMeta("ultimaSync", new Date().toISOString());
+}
+
+let repetir = false;
+export async function sincronizar(): Promise<void> {
+  if (estado === "enviando") {
+    repetir = true;
+    return;
+  }
+  if (!(await lerMeta("logado", false))) return;
+  if (!navigator.onLine) return mudar("sem-conexao");
+  mudar("enviando");
+  try {
+    // Uma aba por vez.
+    await navigator.locks.request("pdv-sync", rodada);
+    mudar("parado");
+  } catch (e) {
+    if (e instanceof SessaoVencida) mudar("sessao");
+    else if (e instanceof TypeError || (e instanceof DOMException && ["TimeoutError", "AbortError"].includes(e.name))) mudar("sem-conexao");
+    else {
+      console.error(e);
+      mudar("erro");
+    }
+    repetir = false;
+    return;
+  }
+  if (repetir) {
+    repetir = false;
+    return sincronizar();
+  }
+}
+
+export function iniciarSync() {
+  let espera: ReturnType<typeof setTimeout>;
+  const logo = () => {
+    clearTimeout(espera);
+    espera = setTimeout(sincronizar, 400);
+  };
+  const caiu = () => mudar("sem-conexao");
+  const voltou = () => document.visibilityState === "visible" && logo();
+  window.addEventListener("pdv:gravou", logo);
+  window.addEventListener("online", logo);
+  window.addEventListener("offline", caiu);
+  document.addEventListener("visibilitychange", voltou);
+  const relogio = setInterval(logo, 60_000);
+  logo();
+  return () => {
+    clearTimeout(espera);
+    clearInterval(relogio);
+    window.removeEventListener("pdv:gravou", logo);
+    window.removeEventListener("online", logo);
+    window.removeEventListener("offline", caiu);
+    document.removeEventListener("visibilitychange", voltou);
+  };
+}
+
+export async function entrar(senha: string): Promise<string | null> {
+  let r: Response;
+  try {
+    r = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ senha }),
+    });
+  } catch {
+    return "Sem conexão. O primeiro acesso precisa de internet.";
+  }
+  if (r.status === 401) return "Senha incorreta.";
+  if (r.status === 429) return "Muitas tentativas. Espere 15 minutos.";
+  if (!r.ok) return "O servidor não respondeu direito. Tente de novo daqui a pouco.";
+  await gravarMeta("logado", true);
+  mudar("parado");
+  void navigator.storage?.persist?.();
+  void sincronizar();
+  return null;
+}
+
+/** Apaga os dados deste aparelho. Quem chama confere antes se há pendentes. */
+export async function sair() {
+  await fetch("/api/login", { method: "DELETE" });
+  await db.transaction("rw", [...todas(), db.meta], async () => {
+    for (const t of [...todas(), db.meta]) await t.clear();
+  });
+  localStorage.removeItem("carrinho");
+  location.replace("/");
+}
