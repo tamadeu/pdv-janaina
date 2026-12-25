@@ -1,15 +1,16 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { MessageCircle } from "lucide-react";
+import { FileText, MessageCircle, Share2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { db } from "@/lib/db-local";
-import { contaDoCliente, FORMAS, type Cliente, type Item, type Pagamento, type Venda } from "@/lib/dominio";
+import { contaDoCliente, FORMAS, type Venda } from "@/lib/dominio";
 import { combina, dataCurta, dataHora, dia, hora, qtd, reais, whatsapp } from "@/lib/formato";
 import { cancelarVenda } from "@/lib/operacoes";
+import { abatidoPorAvulsos, mandarRecibo, textoDoRecibo, type Recibo } from "@/lib/recibo";
 import { ir, type Rota } from "@/lib/rota";
 import { cn } from "@/lib/utils";
 import { Busca, Cabecalho, Lista, Vazio } from "../comuns";
@@ -64,23 +65,6 @@ export function ListaVendas() {
   );
 }
 
-type Recibo = { venda: Venda; itens: Item[]; pagamentos: Pagamento[]; cliente: Cliente | null; fiado: number };
-
-function textoDoRecibo({ venda, itens, pagamentos, cliente, fiado }: Recibo) {
-  return [
-    `*Pedido nº ${venda.numero}*`,
-    dataHora(venda.criadoEm),
-    cliente && [cliente.nome, cliente.propriedade].filter(Boolean).join(", "),
-    "",
-    ...itens.map((i) => `${qtd(i.quantidade, i.unidade)} ${i.nome}: ${reais(i.totalCentavos)}`),
-    "",
-    venda.descontoCentavos > 0 && `Desconto: ${reais(venda.descontoCentavos)}`,
-    `*Total: ${reais(venda.totalCentavos)}*`,
-    ...pagamentos.map((p) => `Pago em ${FORMAS[p.forma].toLowerCase()}: ${reais(p.valorCentavos)}`),
-    fiado > 0 && `*A pagar: ${reais(fiado)}*${venda.vencimento ? ` até ${dataCurta(venda.vencimento)}` : ""}`,
-  ].filter((l) => l !== null && l !== false).join("\n");
-}
-
 export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
   const recibo = useLiveQuery(async (): Promise<Recibo | null> => {
     const venda = await db.vendas.get(id ?? "");
@@ -100,7 +84,7 @@ export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
   const volta: Rota = nova ? {} : { tela: "vendas" };
   if (!recibo) return <><Cabecalho titulo="Venda" volta={volta} />{recibo === null && <p className="px-4">Esta venda não está neste celular.</p>}</>;
   const { venda, itens, pagamentos, cliente, fiado } = recibo;
-  const quitadoDepois = venda.totalCentavos - pagamentos.reduce((s, p) => s + p.valorCentavos, 0) - fiado;
+  const outrosPagamentos = abatidoPorAvulsos(recibo);
 
   return (
     <>
@@ -128,7 +112,7 @@ export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
             {venda.descontoCentavos > 0 && <Linha nome="Desconto" valor={`− ${reais(venda.descontoCentavos)}`} />}
             <div className="flex items-baseline justify-between"><dt className="text-lg font-semibold">Total</dt><dd className="font-placa text-4xl font-bold">{reais(venda.totalCentavos)}</dd></div>
             {pagamentos.map((p) => <Linha key={p.id} nome={FORMAS[p.forma]} valor={reais(p.valorCentavos)} />)}
-            {!venda.canceladaEm && quitadoDepois > 0 && <Linha nome="Abatido do fiado depois" valor={reais(quitadoDepois)} />}
+            {!venda.canceladaEm && outrosPagamentos > 0 && <Linha nome="Outros pagamentos" valor={reais(outrosPagamentos)} />}
           </dl>
           {venda.observacao && <p className="whitespace-pre-line">{venda.observacao}</p>}
         </article>
@@ -139,11 +123,7 @@ export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
           </button>
         )}
         {nova && <Button size="lg" onClick={() => ir({}, { trocar: true })}>Nova venda</Button>}
-        {!venda.canceladaEm && (
-          <Button size="lg" variant={nova ? "outline" : "default"} asChild>
-            <a href={`https://wa.me/${whatsapp(cliente?.telefone ?? null) ?? ""}?text=${encodeURIComponent(textoDoRecibo(recibo))}`} target="_blank" rel="noreferrer"><MessageCircle /> Mandar recibo no WhatsApp</a>
-          </Button>
-        )}
+        {!venda.canceladaEm && <MandarRecibo recibo={recibo} destaque={!nova} />}
         {!venda.canceladaEm && (
           <AlertDialog>
             <AlertDialogTrigger asChild><Button variant="ghost" className="text-destructive">Cancelar venda</Button></AlertDialogTrigger>
@@ -167,3 +147,27 @@ export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
 const Linha = ({ nome, valor }: { nome: string; valor: string }) => (
   <div className="flex justify-between"><dt>{nome}</dt><dd>{valor}</dd></div>
 );
+
+function MandarRecibo({ recibo, destaque }: { recibo: Recibo; destaque: boolean }) {
+  const [gerando, setGerando] = useState(false);
+  async function mandar(formato: "jpg" | "pdf") {
+    setGerando(true);
+    try {
+      if ((await mandarRecibo(recibo, formato)) === "baixado") toast.success("Recibo salvo nos downloads.");
+    } catch (e) {
+      console.error(e);
+      toast.error("Não foi possível gerar o recibo. Tente de novo ou mande só o texto.");
+    } finally {
+      setGerando(false);
+    }
+  }
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <Button size="lg" className="col-span-2" variant={destaque ? "default" : "outline"} disabled={gerando} onClick={() => mandar("jpg")}><Share2 /> Mandar recibo</Button>
+      <Button variant="secondary" disabled={gerando} onClick={() => mandar("pdf")}><FileText /> Em PDF</Button>
+      <Button variant="secondary" asChild>
+        <a href={`https://wa.me/${whatsapp(recibo.cliente?.telefone ?? null) ?? ""}?text=${encodeURIComponent(textoDoRecibo(recibo))}`} target="_blank" rel="noreferrer"><MessageCircle /> Só o texto</a>
+      </Button>
+    </div>
+  );
+}
