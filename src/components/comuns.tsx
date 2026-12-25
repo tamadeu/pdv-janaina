@@ -1,11 +1,9 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowLeft, CloudAlert, CloudCheck, CloudOff, RefreshCw, Search } from "lucide-react";
-import { useId } from "react";
+import { ArrowLeft, CloudAlert, CloudCheck, CloudOff, RefreshCw } from "lucide-react";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useConfiguracao } from "@/lib/configuracao";
 import { contarPendentes } from "@/lib/db-local";
@@ -13,6 +11,8 @@ import { nomeForma, type Forma } from "@/lib/dominio";
 import { abrirGaveta, fecharGaveta, useRota, voltar, type Rota } from "@/lib/rota";
 import { useEstadoSync } from "@/lib/sync";
 import { cn } from "@/lib/utils";
+
+export { Busca, Campo } from "./campos";
 
 export function PilulaSync() {
   const estado = useEstadoSync();
@@ -66,17 +66,6 @@ export function Gaveta({ nome, titulo, descricao, children }: { nome: string; ti
   );
 }
 
-export function Campo({ rotulo, dica, children }: { rotulo: string; dica?: string; children: (id: string) => React.ReactNode }) {
-  const id = useId();
-  return (
-    <div className="grid content-start gap-1.5">
-      <Label htmlFor={id} className="text-base">{rotulo}</Label>
-      {children(id)}
-      {dica && <p className="text-sm text-muted-foreground">{dica}</p>}
-    </div>
-  );
-}
-
 const semCifrao = (c: number) => (c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 });
 /** Digita como na maquininha: os números entram pela direita. Tocar no campo seleciona tudo, para digitar por cima. */
 export function CampoDinheiro({ valor, onValor, className, ...resto }: { valor: number; onValor: (c: number) => void } & Omit<React.ComponentProps<"input">, "value" | "onChange">) {
@@ -94,15 +83,6 @@ export function CampoDinheiro({ valor, onValor, className, ...resto }: { valor: 
         }}
         onChange={(e) => onValor(Number(e.target.value.replace(/\D/g, "").slice(0, 9)))}
       />
-    </div>
-  );
-}
-
-export function Busca({ valor, onValor, dica }: { valor: string; onValor: (v: string) => void; dica: string }) {
-  return (
-    <div className="relative">
-      <Search className="pointer-events-none absolute top-3.5 left-3 size-5 text-muted-foreground" aria-hidden />
-      <Input type="search" aria-label={dica} placeholder={dica} className="pl-10" value={valor} onChange={(e) => onValor(e.target.value)} />
     </div>
   );
 }

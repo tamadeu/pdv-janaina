@@ -4,18 +4,21 @@ import { TABELAS, type Mudancas, type RespostaSync, type Tabela } from "@/lib/do
 import { banco } from "./db";
 import * as s from "./schema";
 
-const tabelas = { produtos: s.produtos, clientes: s.clientes, vendas: s.vendas, itens: s.itens, movimentos: s.movimentos, pagamentos: s.pagamentos, encomendas: s.encomendas, configuracoes: s.configuracoes };
+const tabelas = { produtos: s.produtos, clientes: s.clientes, vendas: s.vendas, itens: s.itens, movimentos: s.movimentos, pagamentos: s.pagamentos, encomendas: s.encomendas, pedidos: s.pedidos, configuracoes: s.configuracoes };
 const PAGINA = 1000;
 
 const paraBanco = (linha: object) =>
   Object.fromEntries(Object.entries(linha).map(([k, v]) => [k, k.endsWith("Em") && v ? new Date(v) : v]));
+
+/** Toda gravação numerada por `sync_seq` passa por aqui, uma por vez: veja `receber`. */
+export const travarSequencia = sql`select pg_advisory_xact_lock(7203)`;
 
 export async function receber(mudancas: Mudancas) {
   if (!TABELAS.some((t) => mudancas[t]?.length)) return;
   await banco().transaction(async (tx) => {
     // Uma gravação por vez: garante que seq menor nunca apareça depois de seq maior,
     // senão um aparelho poderia avançar o cursor e pular a linha.
-    await tx.execute(sql`select pg_advisory_xact_lock(7203)`);
+    await tx.execute(travarSequencia);
     for (const nome of TABELAS) {
       const linhas = mudancas[nome];
       if (!linhas?.length) continue;

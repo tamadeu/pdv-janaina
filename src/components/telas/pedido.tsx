@@ -103,6 +103,7 @@ export function Pedido() {
     const nova = await salvarEncomenda(
       { itens: carrinho.itens, clienteId: carrinho.clienteId!, descontoCentavos: carrinho.descontoCentavos, dataEntrega, observacao: observacao.trim() || null },
       carrinho.encomendaId,
+      carrinho.pedidoId,
     );
     toast.success(`Encomenda guardada para ${dataCurta(dataEntrega)}.`);
     ir({ tela: "encomenda", id: nova.id }, { trocar: true });
@@ -113,6 +114,7 @@ export function Pedido() {
     <>
       <Cabecalho titulo={encomenda ? "Entrega" : "Pedido"} volta={{}} />
       <div className="grid gap-4 px-4">
+        {carrinho.pedidoId && <p className="rounded-lg bg-secondary px-4 py-3">Pedido enviado pelo cliente. Finalize a venda ou guarde como encomenda para dar como atendido.</p>}
         {encomenda && <p className="rounded-lg bg-secondary px-4 py-3">Encomenda para {dataCurta(encomenda.dataEntrega)}. Ajuste o que mudou e finalize para entregar.</p>}
         <button onClick={() => abrirGaveta("cliente")} className="flex min-h-16 items-center gap-3 rounded-lg bg-card px-4 py-2 text-left">
           <span className="min-w-0 flex-1">
@@ -236,12 +238,12 @@ export function Pedido() {
         <Button variant="ghost" className="text-destructive" onClick={() => {
           const guardado = carrinho;
           limparCarrinho();
-          toast(guardado.encomendaId ? "A encomenda continua guardada, sem as mudanças." : "Pedido descartado.", { action: { label: "Desfazer", onClick: () => mudarCarrinho(() => guardado) } });
+          toast(guardado.pedidoId ? "O pedido do cliente continua em Pedidos recebidos." : guardado.encomendaId ? "A encomenda continua guardada, sem as mudanças." : "Pedido descartado.", { action: { label: "Desfazer", onClick: () => mudarCarrinho(() => guardado) } });
         }}>Descartar pedido</Button>
       </div>
 
       <Gaveta nome="encomenda" titulo="Guardar encomenda" descricao={cliente ? `Para ${cliente.nome}` : undefined}>
-        <DataDaEncomenda inicial={encomenda?.dataEntrega} temRecebido={Object.values(recebido).some((v) => v > 0)} onSalvar={encomendar} />
+        <DataDaEncomenda inicial={encomenda?.dataEntrega ?? carrinho.dataEntrega ?? undefined} temRecebido={Object.values(recebido).some((v) => v > 0)} onSalvar={encomendar} />
       </Gaveta>
       <Gaveta nome="cliente" titulo="Cliente do pedido"><EscolherCliente temCliente={!!cliente} /></Gaveta>
       {pix && <Gaveta nome="pix" titulo={`Pix de ${reais(recebido.pix ?? 0)}`} descricao="Confira no seu banco se caiu antes de finalizar a venda."><QrPix codigo={pix} /></Gaveta>}

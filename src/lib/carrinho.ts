@@ -2,8 +2,8 @@ import { useSyncExternalStore } from "react";
 import type { ItemCarrinho } from "./operacoes";
 import type { Produto } from "./dominio";
 
-export type Carrinho = { itens: ItemCarrinho[]; clienteId: string | null; descontoCentavos: number; encomendaId: string | null; observacao: string | null };
-const VAZIO: Carrinho = { itens: [], clienteId: null, descontoCentavos: 0, encomendaId: null, observacao: null };
+export type Carrinho = { itens: ItemCarrinho[]; clienteId: string | null; descontoCentavos: number; encomendaId: string | null; pedidoId: string | null; dataEntrega: string | null; observacao: string | null };
+const VAZIO: Carrinho = { itens: [], clienteId: null, descontoCentavos: 0, encomendaId: null, pedidoId: null, dataEntrega: null, observacao: null };
 const ouvintes = new Set<() => void>();
 let atual: Carrinho | undefined;
 

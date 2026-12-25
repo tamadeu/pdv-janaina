@@ -13,6 +13,7 @@ class BancoLocal extends Dexie {
   movimentos!: Table<Linhas["movimentos"], string>;
   pagamentos!: Table<Linhas["pagamentos"], string>;
   encomendas!: Table<Linhas["encomendas"], string>;
+  pedidos!: Table<Linhas["pedidos"], string>;
   configuracoes!: Table<Linhas["configuracoes"], string>;
   pendentes!: Table<{ tabela: Tabela; id: string }, [Tabela, string]>;
   /** `enviada` é 0 ou 1 porque o IndexedDB não indexa booleano. */
@@ -41,6 +42,9 @@ class BancoLocal extends Dexie {
     // Mesmo motivo da versão 3.
     this.version(4)
       .stores({ encomendas: "id, clienteId" })
+      .upgrade((tx) => tx.table("meta").delete("cursor"));
+    this.version(5)
+      .stores({ pedidos: "id" })
       .upgrade((tx) => tx.table("meta").delete("cursor"));
   }
 }

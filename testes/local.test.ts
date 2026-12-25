@@ -2,11 +2,11 @@ import "fake-indexeddb/auto";
 import { beforeEach, expect, it } from "vitest";
 import { contarPendentes, db, gravar, todas } from "@/lib/db-local";
 import { lerConfiguracao } from "@/lib/configuracao";
-import { esquemas, listaDeCarga } from "@/lib/dominio";
-import { cancelarVenda, depositarCheque, mudarEncomenda, registrarVenda, salvarEncomenda, salvarCliente, salvarConfiguracao, salvarProduto } from "@/lib/operacoes";
+import { esquemas, listaDeCarga, type PedidoRecebido } from "@/lib/dominio";
+import { cancelarVenda, depositarCheque, mudarEncomenda, recusarPedido, registrarVenda, salvarEncomenda, salvarCliente, salvarConfiguracao, salvarProduto } from "@/lib/operacoes";
 import { aplicarRecebidas, confirmarLote, montarLote } from "@/lib/sync";
 
-const PRODUTO = { nome: "Sal mineral", codigo: null, categoria: null, unidade: "sc", precoCentavos: 12000, custoCentavos: 9000, estoqueMinimo: 0, imagemId: null, ativo: true };
+const PRODUTO = { nome: "Sal mineral", codigo: null, categoria: null, unidade: "sc", precoCentavos: 12000, custoCentavos: 9000, estoqueMinimo: 0, imagemId: null, naLoja: true, ativo: true };
 const CLIENTE = { nome: "João", propriedade: null, telefone: null, municipio: null, referencia: null, latitude: null, longitude: null, observacao: null, ativo: true };
 const estoque = async (id: string) => (await db.movimentos.where("produtoId").equals(id).toArray()).reduce((s, m) => s + m.quantidade, 0);
 
@@ -122,4 +122,27 @@ it("encomenda não mexe no estoque; entrega parcial deixa o resto; entregar fech
   expect(await db.vendas.count()).toBe(2);
   await mudarEncomenda(e.id, { dataEntrega: "2027-05-05" });
   expect((await db.encomendas.get(e.id))!.dataEntrega).toBe("2027-01-10");
+});
+
+it("pedido da página é atendido pela venda ou pela encomenda, uma vez só", async () => {
+  const p = await salvarProduto(PRODUTO);
+  const c = await salvarCliente(CLIENTE);
+  const pedido = (id: string): PedidoRecebido => ({
+    id, criadoEm: "2027-01-01T00:00:00.000Z", atualizadoEm: "2027-01-01T00:00:00.000Z", nome: "Bia", telefone: "67999123456", propriedade: null, municipio: null, desejadaPara: null, observacao: null,
+    itens: [{ produtoId: p.id, nome: p.nome, unidade: "sc", quantidade: 1000, precoCentavos: 12000 }], atendidoEm: null, vendaId: null, encomendaId: null, recusadoEm: null,
+  });
+  const [a, b, r] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  await aplicarRecebidas({ pedidos: [pedido(a), pedido(b), pedido(r)] });
+  const itens = [{ produtoId: p.id, quantidade: 1000, precoCentavos: 12000 }];
+  const vender = () => registrarVenda({ itens, clienteId: c.id, descontoCentavos: 0, recebido: { pix: 12000 }, chequePara: null, parcelas: null, vencimento: null, observacao: null, pedidoId: a });
+  const v = await vender();
+  expect(await db.pedidos.get(a)).toMatchObject({ vendaId: v.id });
+  await expect(vender()).rejects.toThrow("já foi atendido");
+  const e = await salvarEncomenda({ itens, clienteId: c.id, descontoCentavos: 0, dataEntrega: "2027-01-10", observacao: null }, null, b);
+  expect(await db.pedidos.get(b)).toMatchObject({ encomendaId: e.id });
+  await recusarPedido(r);
+  await recusarPedido(a);
+  expect((await db.pedidos.get(r))!.recusadoEm).toBeTruthy();
+  expect((await db.pedidos.get(a))!.recusadoEm).toBeNull();
+  for (const x of await db.pedidos.toArray()) esquemas.pedidos.parse(x);
 });

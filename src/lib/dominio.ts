@@ -29,6 +29,11 @@ const forma = z.string().min(1).max(40);
 
 export const UNIDADES = ["un", "cx", "sc", "kg", "g", "L", "ml", "m", "par", "dose"] as const;
 
+const itensPedidos = z
+  .array(z.object({ produtoId: z.uuid(), nome: z.string().min(1).max(200), unidade: z.string().min(1).max(20), quantidade: milesimos.min(1), precoCentavos: centavos }))
+  .min(1)
+  .max(200);
+
 export const esquemas = {
   produtos: z.object({
     ...base,
@@ -41,6 +46,8 @@ export const esquemas = {
     estoqueMinimo: milesimos,
     // O padrão aceita quem ainda está com a versão do app anterior às fotos.
     imagemId: z.uuid().nullable().default(null),
+    /** Aparece na página pública de pedidos, quando ela está ligada. */
+    naLoja: z.boolean().default(true),
     ativo: z.boolean(),
   }),
   clientes: z.object({
@@ -105,15 +112,27 @@ export const esquemas = {
     ...base,
     clienteId: z.uuid(),
     dataEntrega: z.iso.date(),
-    itens: z
-      .array(z.object({ produtoId: z.uuid(), nome: z.string().min(1).max(200), unidade: z.string().min(1).max(20), quantidade: milesimos.min(1), precoCentavos: centavos }))
-      .min(1)
-      .max(200),
+    itens: itensPedidos,
     descontoCentavos: centavos,
     observacao: texto,
     entregueEm: instante.nullable(),
     vendaId: z.uuid().nullable(),
     canceladaEm: instante.nullable(),
+  }),
+  // Enviado pelo cliente na página pública. Quem cria é o servidor; o app só atende ou recusa.
+  pedidos: z.object({
+    ...base,
+    nome: z.string().min(1).max(200),
+    telefone: z.string().min(1).max(40),
+    propriedade: texto,
+    municipio: texto,
+    desejadaPara: z.iso.date().nullable(),
+    observacao: texto,
+    itens: itensPedidos,
+    atendidoEm: instante.nullable(),
+    vendaId: z.uuid().nullable(),
+    encomendaId: z.uuid().nullable(),
+    recusadoEm: instante.nullable(),
   }),
   // Uma linha só, sempre com ID_CONFIGURACAO.
   configuracoes: z.object({
@@ -128,12 +147,13 @@ export const esquemas = {
     logoId: z.uuid().nullable(),
     prazoFiadoDias: z.number().int().min(0).max(365),
     formas: z.array(forma).min(1).max(30),
+    lojaAtiva: z.boolean().default(false),
   }),
 };
 
 export type Tabela = keyof typeof esquemas;
 /** Pais antes dos filhos: é a ordem de gravação no Postgres, que tem chaves estrangeiras. */
-export const TABELAS: Tabela[] = ["produtos", "clientes", "vendas", "itens", "movimentos", "pagamentos", "encomendas", "configuracoes"];
+export const TABELAS: Tabela[] = ["produtos", "clientes", "vendas", "itens", "movimentos", "pagamentos", "encomendas", "pedidos", "configuracoes"];
 
 export type Linhas = { [T in Tabela]: z.infer<(typeof esquemas)[T]> };
 export type Produto = Linhas["produtos"];
@@ -143,6 +163,7 @@ export type Item = Linhas["itens"];
 export type Movimento = Linhas["movimentos"];
 export type Pagamento = Linhas["pagamentos"];
 export type Encomenda = Linhas["encomendas"];
+export type PedidoRecebido = Linhas["pedidos"];
 export type ItemEncomenda = Encomenda["itens"][number];
 export type Configuracao = Linhas["configuracoes"];
 
@@ -150,7 +171,7 @@ export type Configuracao = Linhas["configuracoes"];
 export const ID_CONFIGURACAO = "c0f1a000-0000-4000-8000-000000000001";
 export const CONFIGURACAO_PADRAO: Omit<Configuracao, "id" | "criadoEm" | "atualizadoEm"> = {
   nome: "Janaina", documento: null, telefone: null, chavePix: null, titularPix: null, tipoChavePix: null, mensagem: null,
-  logoId: null, prazoFiadoDias: 30, formas: FORMAS_PADRAO,
+  logoId: null, prazoFiadoDias: 30, formas: FORMAS_PADRAO, lojaAtiva: false,
 };
 
 const LIMITE = 500;
@@ -162,6 +183,7 @@ export const mudancasSchema = z.object({
   movimentos: z.array(esquemas.movimentos).max(LIMITE).optional(),
   pagamentos: z.array(esquemas.pagamentos).max(LIMITE).optional(),
   encomendas: z.array(esquemas.encomendas).max(LIMITE).optional(),
+  pedidos: z.array(esquemas.pedidos).max(LIMITE).optional(),
   configuracoes: z.array(esquemas.configuracoes).max(LIMITE).optional(),
 });
 export type Mudancas = { [T in Tabela]?: Linhas[T][] };
@@ -171,6 +193,7 @@ export const totalItem = (precoCentavos: number, quantidade: number) =>
   Math.round((precoCentavos * quantidade) / 1000);
 
 export const aberta = (e: Encomenda) => !e.entregueEm && !e.canceladaEm;
+export const pedidoNovo = (p: PedidoRecebido) => !p.atendidoEm && !p.recusadoEm;
 export const totalEncomenda = (e: Pick<Encomenda, "itens" | "descontoCentavos">) =>
   Math.max(0, e.itens.reduce((s, i) => s + totalItem(i.precoCentavos, i.quantidade), 0) - e.descontoCentavos);
 

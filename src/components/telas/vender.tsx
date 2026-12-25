@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { somarProduto, useCarrinho } from "@/lib/carrinho";
 import { db } from "@/lib/db-local";
-import { aberta, listaDeCarga, saldoPorProduto, totalItem } from "@/lib/dominio";
+import { aberta, listaDeCarga, pedidoNovo, saldoPorProduto, totalItem } from "@/lib/dominio";
 import { combina, dia, qtd, reais } from "@/lib/formato";
 import { ir } from "@/lib/rota";
 import { cn } from "@/lib/utils";
@@ -25,6 +25,7 @@ export function Vender() {
     produtos: (await db.produtos.toArray()).filter((p) => p.ativo).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
     saldo: saldoPorProduto(await db.movimentos.toArray()),
     encomendado: new Map(listaDeCarga(await db.encomendas.toArray()).map((c) => [c.produtoId, c.quantidade])),
+    pedidos: (await db.pedidos.toArray()).filter(pedidoNovo).length,
     entregas: (await db.encomendas.toArray()).filter((e) => aberta(e) && e.dataEntrega <= dia()).length,
   }), []);
   const urgentes = useLiveQuery(async () => (await lerCompromissos()).filter((c) => c.data <= dia()).length, []) ?? 0;
@@ -40,6 +41,12 @@ export function Vender() {
     <>
       <Cabecalho titulo="Vender" acao={engrenagem} />
       <div className={cn("grid gap-3 px-4", carrinho.itens.length && "pb-20")}>
+        {dados.pedidos > 0 && (
+          <button className="flex min-h-12 items-center justify-between rounded-lg bg-primary px-4 text-left font-medium text-primary-foreground" onClick={() => ir({ tela: "pedidos" })}>
+            <span>{dados.pedidos} {dados.pedidos === 1 ? "pedido novo" : "pedidos novos"} de cliente</span>
+            <span className="underline underline-offset-4">Ver</span>
+          </button>
+        )}
         {dados.entregas > 0 && (
           <button className="flex min-h-12 items-center justify-between rounded-lg bg-secondary px-4 text-left font-medium" onClick={() => ir({ tela: "encomendas" })}>
             <span>{dados.entregas} {dados.entregas === 1 ? "entrega" : "entregas"} até hoje</span>

@@ -8,10 +8,7 @@ import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
-  title: "PDV Janaina",
-  description: "Vendas, fiado e estoque no celular",
   robots: { index: false, follow: false },
-  appleWebApp: { capable: true, title: "PDV Janaina", statusBarStyle: "default" },
 };
 export const viewport: Viewport = { themeColor: "#22338f", width: "device-width", initialScale: 1, viewportFit: "cover" };
 

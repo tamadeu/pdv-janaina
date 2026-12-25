@@ -23,6 +23,7 @@ export const produtos = pgTable("produtos", {
   estoqueMinimo: integer("estoque_minimo").notNull(),
   // Sem chave estrangeira: o produto sobe antes da foto, que pode demorar com sinal ruim.
   imagemId: uuid("imagem_id"),
+  naLoja: boolean("na_loja").notNull().default(true),
   ativo: boolean("ativo").notNull(),
 }, (t) => [index("produtos_seq").on(t.seq)]);
 
@@ -107,6 +108,7 @@ export const configuracoes = pgTable("configuracoes", {
   logoId: uuid("logo_id"),
   prazoFiadoDias: integer("prazo_fiado_dias").notNull(),
   formas: text("formas").array().notNull(),
+  lojaAtiva: boolean("loja_ativa").notNull().default(false),
 }, (t) => [index("configuracoes_seq").on(t.seq)]);
 
 export const encomendas = pgTable("encomendas", {
@@ -120,6 +122,22 @@ export const encomendas = pgTable("encomendas", {
   vendaId: uuid("venda_id").references(() => vendas.id),
   canceladaEm: instante("cancelada_em"),
 }, (t) => [index("encomendas_seq").on(t.seq)]);
+
+/** Carrinhos enviados pela página pública. */
+export const pedidos = pgTable("pedidos", {
+  ...base(),
+  nome: text("nome").notNull(),
+  telefone: text("telefone").notNull(),
+  propriedade: text("propriedade"),
+  municipio: text("municipio"),
+  desejadaPara: date("desejada_para", { mode: "string" }),
+  observacao: text("observacao"),
+  itens: jsonb("itens").$type<{ produtoId: string; nome: string; unidade: string; quantidade: number; precoCentavos: number }[]>().notNull(),
+  atendidoEm: instante("atendido_em"),
+  vendaId: uuid("venda_id").references(() => vendas.id),
+  encomendaId: uuid("encomenda_id").references(() => encomendas.id),
+  recusadoEm: instante("recusado_em"),
+}, (t) => [index("pedidos_seq").on(t.seq)]);
 
 /** Aparelhos que pediram o lembrete diário. Não sincroniza: é assunto do servidor. */
 export const inscricoes = pgTable("inscricoes", {

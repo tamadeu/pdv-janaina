@@ -23,14 +23,15 @@ self.addEventListener("message", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
-  const chave = e.request.mode === "navigate" ? "/" : url.pathname;
+  // Só o app abre do cache; a página pública (/loja) vem sempre da rede.
+  const chave = url.pathname;
   if (!ARQUIVOS.includes(chave) || e.request.headers.has("RSC")) return;
   e.respondWith(caches.open(CACHE).then((c) => c.match(chave)).then((r) => r ?? fetch(e.request)));
 });
 
 self.addEventListener("push", (e) => {
   const { titulo, corpo, tela } = e.data?.json() ?? { titulo: "PDV Janaina", corpo: "" };
-  e.waitUntil(self.registration.showNotification(titulo, { body: corpo, icon: "/icone-192.png", lang: "pt-BR", tag: "vencimentos", data: { tela: tela ?? "vencimentos" } }));
+  e.waitUntil(self.registration.showNotification(titulo, { body: corpo, icon: "/icone-192.png", lang: "pt-BR", tag: tela ?? "vencimentos", renotify: true, data: { tela: tela ?? "vencimentos" } }));
 });
 
 self.addEventListener("notificationclick", (e) => {

@@ -1,14 +1,14 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { CalendarClock, FileText, MessageCircle, QrCode, RotateCcw, Share2 } from "lucide-react";
+import { CalendarClock, FileText, Inbox, MessageCircle, QrCode, RotateCcw, Share2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useConfiguracao } from "@/lib/configuracao";
 import { db } from "@/lib/db-local";
-import { aberta, contaDoCliente, nomeForma, type ParcelaAberta, type Venda } from "@/lib/dominio";
+import { aberta, contaDoCliente, nomeForma, pedidoNovo, type ParcelaAberta, type Venda } from "@/lib/dominio";
 import { combina, dataCurta, dataHora, dia, hora, qtd, reais, whatsapp } from "@/lib/formato";
 import { cancelarVenda } from "@/lib/operacoes";
 import { codigoPix } from "@/lib/pix";
@@ -28,6 +28,7 @@ export function ListaVendas() {
     vendas: await db.vendas.orderBy("criadoEm").reverse().toArray(),
     clientes: new Map((await db.clientes.toArray()).map((c) => [c.id, c])),
     encomendas: (await db.encomendas.toArray()).filter(aberta).length,
+    pedidos: (await db.pedidos.toArray()).filter(pedidoNovo).length,
   }), []);
   if (!dados) return <Cabecalho titulo="Vendas" />;
   const nome = (v: Venda) => (v.clienteId && dados.clientes.get(v.clienteId)?.nome) || "Sem cliente";
@@ -38,7 +39,10 @@ export function ListaVendas() {
     <>
       <Cabecalho titulo="Vendas" />
       <div className="grid gap-4 px-4">
-        <Button variant="secondary" onClick={() => ir({ tela: "encomendas" })}><CalendarClock /> Encomendas{dados.encomendas > 0 && ` (${dados.encomendas})`}</Button>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="secondary" onClick={() => ir({ tela: "encomendas" })}><CalendarClock /> Encomendas{dados.encomendas > 0 && ` (${dados.encomendas})`}</Button>
+          <Button variant={dados.pedidos ? "default" : "secondary"} onClick={() => ir({ tela: "pedidos" })}><Inbox /> Recebidos{dados.pedidos > 0 && ` (${dados.pedidos})`}</Button>
+        </div>
         {dados.vendas.length === 0 ? (
           <Vazio titulo="Nenhuma venda ainda" texto="Cada venda finalizada fica guardada aqui, com o recibo para mandar ao cliente."><Button onClick={() => ir({})}>Fazer uma venda</Button></Vazio>
         ) : (

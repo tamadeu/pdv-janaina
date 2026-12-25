@@ -2,9 +2,10 @@ import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Mudancas, Produto } from "@/lib/dominio";
-import { esquemas } from "@/lib/dominio";
+import { CONFIGURACAO_PADRAO, esquemas, ID_CONFIGURACAO } from "@/lib/dominio";
 import { avisarVencimentos, chavesPush } from "@/server/avisos";
 import { banco } from "@/server/db";
+import { criarPedido, envioSchema, lerLoja } from "@/server/loja";
 import { inscricoes } from "@/server/schema";
 import { enviar, receber } from "@/server/sincronizar";
 
@@ -12,7 +13,7 @@ const url = process.env.TEST_DATABASE_URL;
 
 const produto = (nome: string, atualizadoEm: string, id: string = crypto.randomUUID()): Produto => ({
   id, criadoEm: "2026-01-01T00:00:00.000Z", atualizadoEm, nome, codigo: null, categoria: null, unidade: "un",
-  precoCentavos: 100, custoCentavos: 50, estoqueMinimo: 0, imagemId: null, ativo: true,
+  precoCentavos: 100, custoCentavos: 50, estoqueMinimo: 0, imagemId: null, naLoja: true, ativo: true,
 });
 /** Como chega no aparelho, depois do JSON. */
 const pedir = async (cursor: number, pagina?: number) => JSON.parse(JSON.stringify(await enviar(cursor, pagina))) as Awaited<ReturnType<typeof enviar>>;
@@ -84,5 +85,32 @@ describe.skipIf(!url)("sincronização no Postgres", () => {
     await avisarVencimentos(new Date("2027-01-12T12:00:00Z"), enviar);
     expect(enviados).toHaveLength(1);
     expect(await chavesPush()).toEqual(await chavesPush());
+  });
+
+  it("página pública: preço do banco, só produto visível, sem duplicar, e nada com ela desligada", async () => {
+    const t = "2026-02-01T00:00:00.000Z";
+    const [visivel, oculto] = [{ ...produto("Alface", t), precoCentavos: 2200 }, { ...produto("Interno", t), naLoja: false }];
+    await receber({ produtos: [visivel, oculto] });
+    const envio = (extra: object = {}) =>
+      envioSchema.parse({ id: crypto.randomUUID(), nome: "Bia", telefone: "(67) 99912-3456", propriedade: "", municipio: " ", observacao: "", desejadaPara: null, itens: [{ produtoId: visivel.id, quantidade: 3000 }], totalVisto: 6600, ...extra });
+    expect(await lerLoja()).toBeNull();
+    expect(await criarPedido(envio())).toEqual({ tipo: "fechada" });
+
+    await receber({ configuracoes: [{ ...CONFIGURACAO_PADRAO, id: ID_CONFIGURACAO, criadoEm: t, atualizadoEm: t, lojaAtiva: true }] });
+    const loja = (await lerLoja())!;
+    expect(loja.produtos.map((p) => p.nome)).toContain("Alface");
+    expect(loja.produtos.map((p) => p.nome)).not.toContain("Interno");
+    expect(Object.keys(loja.produtos[0]).sort()).toEqual(["categoria", "id", "imagemId", "nome", "precoCentavos", "unidade"]);
+
+    const { cursor } = await pedir(0);
+    expect(await criarPedido(envio({ totalVisto: 1 }))).toEqual({ tipo: "mudou" });
+    expect(await criarPedido(envio({ itens: [{ produtoId: oculto.id, quantidade: 1000 }], totalVisto: 100 }))).toEqual({ tipo: "mudou" });
+    const bom = envio();
+    expect(await criarPedido(bom)).toEqual({ tipo: "ok", novo: true, total: 6600 });
+    expect(await criarPedido({ ...bom, nome: "Outra" })).toMatchObject({ tipo: "ok", novo: false });
+    const recebidos = (await pedir(cursor)).mudancas.pedidos!;
+    expect(recebidos).toHaveLength(1);
+    expect(esquemas.pedidos.parse(recebidos[0])).toMatchObject({ nome: "Bia", propriedade: null, itens: [{ nome: "Alface", precoCentavos: 2200, quantidade: 3000 }] });
+    expect(envioSchema.safeParse({ ...bom, telefone: "123" }).success).toBe(false);
   });
 });

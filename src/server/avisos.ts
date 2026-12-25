@@ -72,6 +72,12 @@ export async function avisarVencimentos(agora = new Date(), enviar = enviarAviso
   }
 }
 
+/** Avisa todos os aparelhos de um pedido que acabou de chegar. */
+export async function avisarPedido(nome: string, valor: string) {
+  for (const i of await banco().select().from(inscricoes))
+    await enviarAviso(i, { titulo: `Pedido novo de ${nome}`, corpo: `${valor}. Toque para abrir.`, tela: "pedidos" }).catch((e) => console.error("aviso de pedido", e));
+}
+
 const global_ = globalThis as unknown as { avisos?: NodeJS.Timeout };
 export function iniciarAvisosDiarios() {
   clearInterval(global_.avisos);

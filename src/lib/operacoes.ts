@@ -1,5 +1,5 @@
 import { db, gravar, todas } from "./db-local";
-import { aberta, CONFIGURACAO_PADRAO, faltaEntregar, fecharConta, ID_CONFIGURACAO, totalItem, type Cliente, type Configuracao, type Encomenda, type Forma, type Item, type Parcela, type Movimento, type Pagamento, type Produto, type Venda } from "./dominio";
+import { aberta, CONFIGURACAO_PADRAO, faltaEntregar, fecharConta, pedidoNovo, ID_CONFIGURACAO, totalItem, type Cliente, type Configuracao, type Encomenda, type Forma, type Item, type Parcela, type Movimento, type Pagamento, type Produto, type Venda } from "./dominio";
 
 const novo = () => {
   const agora = new Date().toISOString();
@@ -62,6 +62,13 @@ export async function acertarContagem(produto: Produto, contado: number) {
 
 export type ItemCarrinho = { produtoId: string; quantidade: number; precoCentavos: number };
 
+async function pedidoParaAtender(id: string | null | undefined) {
+  if (!id) return null;
+  const p = await db.pedidos.get(id);
+  if (!p || !pedidoNovo(p)) throw new Error("Este pedido já foi atendido ou recusado. Descarte o pedido.");
+  return p;
+}
+
 export async function registrarVenda(entrada: {
   itens: ItemCarrinho[];
   clienteId: string | null;
@@ -74,6 +81,8 @@ export async function registrarVenda(entrada: {
   parcelas: Parcela[] | null;
   /** Encomenda que esta venda entrega. Com `manterFalta`, o que não foi levado continua encomendado. */
   encomenda?: { id: string; manterFalta: boolean } | null;
+  /** Pedido da página pública que esta venda atende. */
+  pedidoId?: string | null;
   observacao: string | null;
 }): Promise<Venda> {
   if (!entrada.itens.length) throw new Error("Adicione pelo menos um produto.");
@@ -81,6 +90,7 @@ export async function registrarVenda(entrada: {
     const cabecalho = novo();
     const encomenda = entrada.encomenda ? await db.encomendas.get(entrada.encomenda.id) : undefined;
     if (entrada.encomenda && (!encomenda || !aberta(encomenda))) throw new Error("Esta encomenda já foi entregue ou cancelada. Descarte o pedido.");
+    const pedido = await pedidoParaAtender(entrada.pedidoId);
     const produtos = await db.produtos.bulkGet(entrada.itens.map((i) => i.produtoId));
     const itens: Item[] = entrada.itens.map((i, n) => {
       const p = produtos[n];
@@ -113,6 +123,7 @@ export async function registrarVenda(entrada: {
     await gravar({
       // O desconto combinado foi usado nesta entrega.
       encomendas: !encomenda ? [] : [falta.length ? { ...encomenda, itens: falta, descontoCentavos: 0 } : { ...encomenda, entregueEm: cabecalho.criadoEm, vendaId: venda.id }],
+      pedidos: pedido ? [{ ...pedido, atendidoEm: cabecalho.criadoEm, vendaId: venda.id }] : [],
       vendas: [venda],
       itens,
       movimentos: itens.map((i) => ({
@@ -169,7 +180,7 @@ export async function desfazerDeposito(id: string) {
 
 type DadosEncomenda = { itens: ItemCarrinho[]; clienteId: string; descontoCentavos: number; dataEntrega: string; observacao: string | null };
 /** Com `id`, muda a encomenda que já existe. */
-export async function salvarEncomenda(dados: DadosEncomenda, id?: string | null): Promise<Encomenda> {
+export async function salvarEncomenda(dados: DadosEncomenda, id?: string | null, pedidoId?: string | null): Promise<Encomenda> {
   if (!dados.itens.length) throw new Error("Adicione pelo menos um produto.");
   return db.transaction("rw", todas(), async () => {
     const atual = id ? await db.encomendas.get(id) : undefined;
@@ -182,7 +193,8 @@ export async function salvarEncomenda(dados: DadosEncomenda, id?: string | null)
     });
     if (dados.descontoCentavos > itens.reduce((s, i) => s + totalItem(i.precoCentavos, i.quantidade), 0)) throw new Error("O desconto é maior que o pedido.");
     const encomenda: Encomenda = { ...(atual ?? { ...novo(), entregueEm: null, vendaId: null, canceladaEm: null }), ...dados, itens };
-    await gravar({ encomendas: [encomenda] });
+    const pedido = await pedidoParaAtender(pedidoId);
+    await gravar({ encomendas: [encomenda], pedidos: pedido ? [{ ...pedido, atendidoEm: new Date().toISOString(), encomendaId: encomenda.id }] : [] });
     return encomenda;
   });
 }
@@ -190,4 +202,9 @@ export async function salvarEncomenda(dados: DadosEncomenda, id?: string | null)
 export async function mudarEncomenda(id: string, mudanca: Partial<Pick<Encomenda, "dataEntrega" | "canceladaEm">>) {
   const e = await db.encomendas.get(id);
   if (e && aberta(e)) await gravar({ encomendas: [{ ...e, ...mudanca }] });
+}
+
+export async function recusarPedido(id: string) {
+  const p = await db.pedidos.get(id);
+  if (p && pedidoNovo(p)) await gravar({ pedidos: [{ ...p, recusadoEm: new Date().toISOString() }] });
 }

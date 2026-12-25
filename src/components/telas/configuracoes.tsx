@@ -1,11 +1,13 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
+import { Share2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { lerConfiguracao } from "@/lib/configuracao";
@@ -40,6 +42,7 @@ function Formulario({ atual }: { atual: Dados }) {
   const tipoChave = tipoEscolhido ?? deduzirTipo(f.chavePix);
   const [proprias, setProprias] = useState(atual.formas.filter((x) => !FORMAS_PADRAO.includes(x)));
   const [novaForma, setNovaForma] = useState("");
+  const [lojaAtiva, setLojaAtiva] = useState(atual.lojaAtiva ?? false);
   const [logoId, setLogoId] = useState(atual.logoId);
   const [logo, setLogo] = useState<ArrayBuffer>();
   const [gravando, setGravando] = useState(false);
@@ -68,7 +71,7 @@ function Formulario({ atual }: { atual: Dados }) {
     try {
       await salvarConfiguracao({
         nome: f.nome.trim(), documento: limpo(f.documento), telefone: limpo(f.telefone), chavePix: limpo(f.chavePix), titularPix: limpo(f.titularPix),
-        tipoChavePix: f.chavePix.trim() ? tipoChave : null, mensagem: limpo(f.mensagem), logoId, prazoFiadoDias, formas: [...FORMAS_PADRAO, ...proprias].filter((x) => formas.includes(x)),
+        tipoChavePix: f.chavePix.trim() ? tipoChave : null, mensagem: limpo(f.mensagem), logoId, lojaAtiva, prazoFiadoDias, formas: [...FORMAS_PADRAO, ...proprias].filter((x) => formas.includes(x)),
       }, logo);
       toast.success("Configurações salvas.");
       voltar();
@@ -116,8 +119,33 @@ function Formulario({ atual }: { atual: Dados }) {
           </div>
         )}</Campo>
       </section>
+      <section className="grid gap-4">
+        <h2 className="text-xl font-bold">Página de pedidos</h2>
+        <Campo rotulo="Receber pedidos pela internet" dica="Quem tiver o link vê os produtos à venda com foto e preço, monta o carrinho e envia. O estoque e o custo não aparecem. Vale depois de salvar.">{(i) => <Switch id={i} checked={lojaAtiva} onCheckedChange={setLojaAtiva} />}</Campo>
+        {atual.lojaAtiva && <LinkDaLoja nome={atual.nome} />}
+      </section>
       <AvisosNoCelular />
       <Button size="lg" disabled={gravando}>Salvar configurações</Button>
     </form>
+  );
+}
+
+function LinkDaLoja({ nome }: { nome: string }) {
+  const link = `${location.origin}/loja`;
+  async function mandar() {
+    if (navigator.share) {
+      try {
+        return await navigator.share({ title: nome, text: "Monte seu pedido por aqui:", url: link });
+      } catch (e) {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+      }
+    }
+    await navigator.clipboard.writeText(link).then(() => toast.success("Link copiado."), () => toast.error("Não foi possível copiar."));
+  }
+  return (
+    <div className="grid gap-2 rounded-lg bg-card p-4">
+      <a href="/loja" target="_blank" rel="noreferrer" className="font-medium break-all text-primary underline underline-offset-4">{link}</a>
+      <Button type="button" variant="secondary" onClick={mandar}><Share2 /> Mandar link</Button>
+    </div>
   );
 }

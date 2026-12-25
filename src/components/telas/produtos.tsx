@@ -163,6 +163,7 @@ function CamposProduto({ atual, categorias }: { atual?: Produto; categorias: str
     precoCentavos: atual?.precoCentavos ?? 0, custoCentavos: atual?.custoCentavos ?? 0, minimo: atual?.estoqueMinimo ? textoQuantidade(atual.estoqueMinimo) : "", inicial: "", ativo: atual?.ativo ?? true,
   });
   const [imagemId, setImagemId] = useState(atual?.imagemId ?? null);
+  const [naLoja, setNaLoja] = useState(atual?.naLoja !== false);
   const [foto, setFoto] = useState<ArrayBuffer>();
   const [gravando, setGravando] = useState(false);
   const muda = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -176,7 +177,7 @@ function CamposProduto({ atual, categorias }: { atual?: Produto; categorias: str
         if (minimo === null || minimo < 0 || inicial === null || inicial < 0) return toast.error("Confira as quantidades: use só números, como 12 ou 2,5.");
         if (!f.nome.trim() || !f.precoCentavos) return toast.error("Informe o nome e o preço de venda.");
         setGravando(true);
-        const p = await salvarProduto({ nome: f.nome.trim(), codigo: f.codigo.trim() || null, categoria: f.categoria.trim() || null, unidade: f.unidade, precoCentavos: f.precoCentavos, custoCentavos: f.custoCentavos, estoqueMinimo: minimo, imagemId, ativo: f.ativo }, atual, inicial, foto);
+        const p = await salvarProduto({ nome: f.nome.trim(), codigo: f.codigo.trim() || null, categoria: f.categoria.trim() || null, unidade: f.unidade, precoCentavos: f.precoCentavos, custoCentavos: f.custoCentavos, estoqueMinimo: minimo, imagemId, naLoja, ativo: f.ativo }, atual, inicial, foto);
         toast.success("Produto salvo.");
         if (atual) voltar({ tela: "produto", id: p.id });
         else ir({ tela: "produto", id: p.id }, { trocar: true });
@@ -192,6 +193,7 @@ function CamposProduto({ atual, categorias }: { atual?: Produto; categorias: str
         {!atual && <Campo rotulo={`Quanto tem hoje (${f.unidade})`}>{(i) => <Input id={i} inputMode="decimal" className="text-right" value={f.inicial} onChange={(e) => muda("inicial", e.target.value)} />}</Campo>}
         <Campo rotulo="Categoria">{(i) => <><Input id={i} maxLength={100} list="categorias" placeholder="Ex.: Ração, Veterinário, Sementes" value={f.categoria} onChange={(e) => muda("categoria", e.target.value)} /><datalist id="categorias">{categorias.map((c) => <option key={c} value={c} />)}</datalist></>}</Campo>
         <Campo rotulo="Código">{(i) => <Input id={i} maxLength={100} value={f.codigo} onChange={(e) => muda("codigo", e.target.value)} />}</Campo>
+        <Campo rotulo="Mostrar na página de pedidos" dica="Vale quando a página pública está ligada nas Configurações.">{(i) => <Switch id={i} checked={naLoja} onCheckedChange={setNaLoja} />}</Campo>
         {atual && <Campo rotulo="À venda" dica="Desligado, não aparece na tela de vender. O histórico continua.">{(i) => <Switch id={i} checked={f.ativo} onCheckedChange={(v) => muda("ativo", v)} />}</Campo>}
         <Button size="lg" disabled={gravando}>Salvar produto</Button>
       </form>

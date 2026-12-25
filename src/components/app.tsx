@@ -19,6 +19,7 @@ import { Configuracoes } from "./telas/configuracoes";
 import { DetalheCliente, FormCliente, ListaClientes } from "./telas/clientes";
 import { DetalheEncomenda, ListaEncomendas } from "./telas/encomendas";
 import { Pedido } from "./telas/pedido";
+import { DetalhePedido, ListaPedidos } from "./telas/pedidos";
 import { DetalheProduto, FormProduto, ListaProdutos } from "./telas/produtos";
 import { Relatorios } from "./telas/relatorios";
 import { DetalheVenda, ListaVendas } from "./telas/vendas";
@@ -45,6 +46,8 @@ function Tela({ rota }: { rota: Record<string, string> }) {
     case "produto": return <DetalheProduto id={rota.id} />;
     case "produto-form": return <FormProduto id={rota.id} />;
     case "configuracoes": return <Configuracoes />;
+    case "pedidos": return <ListaPedidos />;
+    case "pedido-recebido": return <DetalhePedido id={rota.id} />;
     case "encomendas": return <ListaEncomendas />;
     case "encomenda": return <DetalheEncomenda id={rota.id} />;
     case "vencimentos": return <Vencimentos />;
