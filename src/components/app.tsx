@@ -8,7 +8,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCarrinho } from "@/lib/carrinho";
-import { db, lerMeta } from "@/lib/db-local";
+import { contarPendentes, lerMeta } from "@/lib/db-local";
 import { dataHora } from "@/lib/formato";
 import { ir, useRota } from "@/lib/rota";
 import { entrar, iniciarSync, sair, sincronizar, useEstadoSync } from "@/lib/sync";
@@ -124,7 +124,7 @@ function Entrar() {
 
 function Sincronizacao() {
   const estado = useEstadoSync();
-  const pendentes = useLiveQuery(() => db.pendentes.count(), []) ?? 0;
+  const pendentes = useLiveQuery(contarPendentes, []) ?? 0;
   const ultima = useLiveQuery(() => lerMeta<string | null>("ultimaSync", null), []);
   const itens = useCarrinho().itens.length;
   return (

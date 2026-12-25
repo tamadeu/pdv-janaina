@@ -7,7 +7,7 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { db } from "@/lib/db-local";
+import { contarPendentes } from "@/lib/db-local";
 import { FORMAS, type Forma } from "@/lib/dominio";
 import { abrirGaveta, fecharGaveta, useRota, voltar, type Rota } from "@/lib/rota";
 import { useEstadoSync } from "@/lib/sync";
@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 
 export function PilulaSync() {
   const estado = useEstadoSync();
-  const pendentes = useLiveQuery(() => db.pendentes.count(), []) ?? 0;
+  const pendentes = useLiveQuery(contarPendentes, []) ?? 0;
   const [Icone, texto] =
     estado === "sessao" ? [CloudAlert, "Entrar de novo"]
     : estado === "erro" ? [CloudAlert, "Falha no envio"]

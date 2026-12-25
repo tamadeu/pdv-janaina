@@ -60,6 +60,46 @@ export async function aplicarRecebidas(mudancas: Mudancas) {
 
 class SessaoVencida extends Error {}
 
+/**
+ * Fotos vão depois dos dados: com sinal ruim, a venda não espera por elas.
+ * Uma foto recusada não impede as outras; o erro aparece no fim.
+ */
+async function sincronizarImagens() {
+  let falha: Error | null = null;
+  const buscar = async (id: string, opcoes?: RequestInit) => {
+    const r = await fetch(`/api/imagens/${id}`, { ...opcoes, signal: AbortSignal.timeout(60_000) });
+    if (r.status === 401) throw new SessaoVencida();
+    // 404 ao baixar: o outro aparelho ainda não terminou de enviar. Tenta na próxima rodada.
+    if (!r.ok && r.status !== 404) falha = new Error(`imagem ${r.status}`);
+    return r;
+  };
+
+  const usadas = new Set((await db.produtos.toArray()).map((p) => p.imagemId).filter((i) => i !== null));
+  for (const id of await db.imagens.where("enviada").equals(0).primaryKeys()) {
+    const imagem = await db.imagens.get(id);
+    if (!imagem) continue;
+    const r = await buscar(id, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: imagem.bytes });
+    if (r.ok) await db.imagens.update(id, { enviada: 1 });
+  }
+
+  const locais = new Set(await db.imagens.toCollection().primaryKeys());
+  const faltam = [...usadas].filter((id) => !locais.has(id));
+  for (let i = 0; i < faltam.length; i += 4)
+    await Promise.all(
+      faltam.slice(i, i + 4).map(async (id) => {
+        const r = await buscar(id);
+        if (r.ok) await db.imagens.put({ id, bytes: await r.arrayBuffer(), enviada: 1 });
+      }),
+    );
+
+  // Libera espaço no aparelho: fotos trocadas continuam no servidor.
+  await db.transaction("rw", db.produtos, db.imagens, async () => {
+    const emUso = new Set((await db.produtos.toArray()).map((p) => p.imagemId));
+    await db.imagens.where("enviada").equals(1).filter((i) => !emUso.has(i.id)).delete();
+  });
+  if (falha) throw falha;
+}
+
 async function rodada() {
   for (;;) {
     const lote = await montarLote();
@@ -80,6 +120,7 @@ async function rodada() {
     if (!resposta.mais && enviadas < LOTE) break;
   }
   await gravarMeta("ultimaSync", new Date().toISOString());
+  await sincronizarImagens();
 }
 
 let repetir = false;
@@ -159,8 +200,9 @@ export async function entrar(senha: string): Promise<string | null> {
 /** Apaga os dados deste aparelho. Quem chama confere antes se há pendentes. */
 export async function sair() {
   await fetch("/api/login", { method: "DELETE" });
-  await db.transaction("rw", [...todas(), db.meta], async () => {
-    for (const t of [...todas(), db.meta]) await t.clear();
+  const tudo = [...todas(), db.imagens, db.meta];
+  await db.transaction("rw", tudo, async () => {
+    for (const t of tudo) await t.clear();
   });
   localStorage.removeItem("carrinho");
   location.replace("/");

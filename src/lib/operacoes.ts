@@ -7,13 +7,18 @@ const novo = () => {
 };
 type Dados<T> = Omit<T, "id" | "criadoEm" | "atualizadoEm">;
 
-export async function salvarProduto(dados: Dados<Produto>, atual?: Produto, estoqueInicial = 0) {
-  const produto: Produto = { ...(atual ?? novo()), ...dados };
+/** `foto` é um JPEG novo; sem ela, vale o `imagemId` que veio nos dados. */
+export async function salvarProduto(dados: Dados<Produto>, atual?: Produto, estoqueInicial = 0, foto?: ArrayBuffer) {
+  const imagemId = foto ? crypto.randomUUID() : dados.imagemId;
+  const produto: Produto = { ...(atual ?? novo()), ...dados, imagemId };
   const movimentos: Movimento[] =
     !atual && estoqueInicial > 0
       ? [{ ...novo(), produtoId: produto.id, vendaId: null, tipo: "entrada", quantidade: estoqueInicial, custoCentavos: dados.custoCentavos, observacao: "Estoque inicial" }]
       : [];
-  await gravar({ produtos: [produto], movimentos });
+  await db.transaction("rw", [...todas(), db.imagens], async () => {
+    if (foto) await db.imagens.add({ id: imagemId!, bytes: foto, enviada: 0 });
+    await gravar({ produtos: [produto], movimentos });
+  });
   return produto;
 }
 

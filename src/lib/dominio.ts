@@ -34,6 +34,8 @@ export const esquemas = {
     precoCentavos: centavos,
     custoCentavos: centavos,
     estoqueMinimo: milesimos,
+    // O padrão aceita quem ainda está com a versão do app anterior às fotos.
+    imagemId: z.uuid().nullable().default(null),
     ativo: z.boolean(),
   }),
   clientes: z.object({

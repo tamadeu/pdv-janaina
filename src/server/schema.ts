@@ -1,4 +1,4 @@
-import { bigint, boolean, date, doublePrecision, index, integer, pgSequence, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, customType, date, doublePrecision, index, integer, pgSequence, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 /** Numera cada gravação. O aparelho guarda o último número que viu e pede só o que veio depois. */
@@ -21,8 +21,19 @@ export const produtos = pgTable("produtos", {
   precoCentavos: integer("preco_centavos").notNull(),
   custoCentavos: integer("custo_centavos").notNull(),
   estoqueMinimo: integer("estoque_minimo").notNull(),
+  // Sem chave estrangeira: o produto sobe antes da foto, que pode demorar com sinal ruim.
+  imagemId: uuid("imagem_id"),
   ativo: boolean("ativo").notNull(),
 }, (t) => [index("produtos_seq").on(t.seq)]);
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+/** Fotos em JPEG já reduzidas pelo aparelho. Nunca mudam: trocar a foto cria outra linha. */
+export const imagens = pgTable("imagens", {
+  id: uuid("id").primaryKey(),
+  criadoEm: instante("criado_em").notNull().defaultNow(),
+  bytes: bytea("bytes").notNull(),
+});
 
 export const clientes = pgTable("clientes", {
   ...base(),

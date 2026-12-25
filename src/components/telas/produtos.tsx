@@ -14,6 +14,7 @@ import { combina, dataHora, lerQuantidade, qtd, reais, textoQuantidade } from "@
 import { acertarContagem, darEntrada, salvarProduto } from "@/lib/operacoes";
 import { abrirGaveta, fecharGaveta, ir, voltar } from "@/lib/rota";
 import { cn } from "@/lib/utils";
+import { CampoFoto, FotoProduto } from "../foto";
 import { Busca, Cabecalho, Campo, CampoDinheiro, Gaveta, Lista, Vazio } from "../comuns";
 
 const acabando = (p: Produto, saldo: number) => p.ativo && (saldo <= 0 || saldo <= p.estoqueMinimo);
@@ -28,6 +29,7 @@ export function ListaProdutos() {
   const novo = <Button size="sm" onClick={() => ir({ tela: "produto-form" })}><Plus /> Produto</Button>;
   const baixos = dados?.filter((p) => acabando(p, p.saldo)).length ?? 0;
   const visiveis = dados?.filter((p) => (!soBaixo || acabando(p, p.saldo)) && combina(busca, p.nome, p.codigo, p.categoria)) ?? [];
+  const comFotos = dados?.some((p) => p.imagemId);
   return (
     <>
       <Cabecalho titulo="Produtos">{novo}</Cabecalho>
@@ -47,6 +49,7 @@ export function ListaProdutos() {
               {visiveis.map((p) => (
                 <li key={p.id}>
                   <button className={cn("flex w-full items-center gap-3 px-4 py-3 text-left", !p.ativo && "text-muted-foreground")} onClick={() => ir({ tela: "produto", id: p.id })}>
+                    {comFotos && <FotoProduto id={p.imagemId} className="size-14" />}
                     <span className="min-w-0 flex-1">
                       <span className="block leading-snug font-semibold">{p.nome}</span>
                       <span className="block text-muted-foreground">{reais(p.precoCentavos)} / {p.unidade}{!p.ativo && ", fora de venda"}</span>
@@ -80,6 +83,7 @@ export function DetalheProduto({ id }: { id: string }) {
     <>
       <Cabecalho titulo={p.nome} volta={volta}><Button size="icon" variant="ghost" aria-label="Editar produto" onClick={() => ir({ tela: "produto-form", id })}><Pencil /></Button></Cabecalho>
       <div className="grid gap-4 px-4">
+        {p.imagemId && <FotoProduto id={p.imagemId} nome={p.nome} className="h-64 w-full" />}
         <section className="grid gap-4 rounded-lg bg-card p-4">
           <div className="flex items-end justify-between">
             <span className="text-lg font-semibold">Em estoque</span>
@@ -158,6 +162,9 @@ function CamposProduto({ atual, categorias }: { atual?: Produto; categorias: str
     nome: atual?.nome ?? "", codigo: atual?.codigo ?? "", categoria: atual?.categoria ?? "", unidade: atual?.unidade ?? "un",
     precoCentavos: atual?.precoCentavos ?? 0, custoCentavos: atual?.custoCentavos ?? 0, minimo: atual?.estoqueMinimo ? textoQuantidade(atual.estoqueMinimo) : "", inicial: "", ativo: atual?.ativo ?? true,
   });
+  const [imagemId, setImagemId] = useState(atual?.imagemId ?? null);
+  const [foto, setFoto] = useState<ArrayBuffer>();
+  const [gravando, setGravando] = useState(false);
   const muda = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   return (
     <>
@@ -168,11 +175,13 @@ function CamposProduto({ atual, categorias }: { atual?: Produto; categorias: str
         const inicial = f.inicial.trim() ? lerQuantidade(f.inicial) : 0;
         if (minimo === null || minimo < 0 || inicial === null || inicial < 0) return toast.error("Confira as quantidades: use só números, como 12 ou 2,5.");
         if (!f.nome.trim() || !f.precoCentavos) return toast.error("Informe o nome e o preço de venda.");
-        const p = await salvarProduto({ nome: f.nome.trim(), codigo: f.codigo.trim() || null, categoria: f.categoria.trim() || null, unidade: f.unidade, precoCentavos: f.precoCentavos, custoCentavos: f.custoCentavos, estoqueMinimo: minimo, ativo: f.ativo }, atual, inicial);
+        setGravando(true);
+        const p = await salvarProduto({ nome: f.nome.trim(), codigo: f.codigo.trim() || null, categoria: f.categoria.trim() || null, unidade: f.unidade, precoCentavos: f.precoCentavos, custoCentavos: f.custoCentavos, estoqueMinimo: minimo, imagemId, ativo: f.ativo }, atual, inicial, foto);
         toast.success("Produto salvo.");
         if (atual) voltar({ tela: "produto", id: p.id });
         else ir({ tela: "produto", id: p.id }, { trocar: true });
       }}>
+        <CampoFoto imagemId={imagemId} foto={foto} onFoto={setFoto} onTirar={() => { setFoto(undefined); setImagemId(null); }} />
         <Campo rotulo="Nome">{(i) => <Input id={i} required maxLength={200} autoComplete="off" value={f.nome} onChange={(e) => muda("nome", e.target.value)} />}</Campo>
         <div className="grid grid-cols-2 gap-3">
           <Campo rotulo="Preço de venda">{(i) => <CampoDinheiro id={i} valor={f.precoCentavos} onValor={(v) => muda("precoCentavos", v)} />}</Campo>
@@ -184,7 +193,7 @@ function CamposProduto({ atual, categorias }: { atual?: Produto; categorias: str
         <Campo rotulo="Categoria">{(i) => <><Input id={i} maxLength={100} list="categorias" placeholder="Ex.: Ração, Veterinário, Sementes" value={f.categoria} onChange={(e) => muda("categoria", e.target.value)} /><datalist id="categorias">{categorias.map((c) => <option key={c} value={c} />)}</datalist></>}</Campo>
         <Campo rotulo="Código">{(i) => <Input id={i} maxLength={100} value={f.codigo} onChange={(e) => muda("codigo", e.target.value)} />}</Campo>
         {atual && <Campo rotulo="À venda" dica="Desligado, não aparece na tela de vender. O histórico continua.">{(i) => <Switch id={i} checked={f.ativo} onCheckedChange={(v) => muda("ativo", v)} />}</Campo>}
-        <Button size="lg">Salvar produto</Button>
+        <Button size="lg" disabled={gravando}>Salvar produto</Button>
       </form>
     </>
   );

@@ -10,7 +10,7 @@ const url = process.env.TEST_DATABASE_URL;
 
 const produto = (nome: string, atualizadoEm: string, id: string = crypto.randomUUID()): Produto => ({
   id, criadoEm: "2026-01-01T00:00:00.000Z", atualizadoEm, nome, codigo: null, categoria: null, unidade: "un",
-  precoCentavos: 100, custoCentavos: 50, estoqueMinimo: 0, ativo: true,
+  precoCentavos: 100, custoCentavos: 50, estoqueMinimo: 0, imagemId: null, ativo: true,
 });
 /** Como chega no aparelho, depois do JSON. */
 const pedir = async (cursor: number, pagina?: number) => JSON.parse(JSON.stringify(await enviar(cursor, pagina))) as Awaited<ReturnType<typeof enviar>>;

@@ -35,6 +35,7 @@ O banco não tem backup próprio: agende um no Dokploy.
 - **O celular é a fonte das telas.** Tudo lê e grava no IndexedDB (`src/lib/db-local.ts`). Cada gravação entra na fila `pendentes`.
 - **Sincronização** (`src/lib/sync.ts`, `src/server/sincronizar.ts`): `POST /api/sync` envia a fila e recebe o que mudou depois do `cursor`. Entre duas versões da mesma linha vale a de `atualizadoEm` maior, nos dois lados. Reenviar não duplica.
 - **Estoque e fiado são somas**, nunca um número gravado: estoque é a soma de `movimentos`; fiado é vendas menos pagamentos. Por isso dois aparelhos não se sobrescrevem.
+- **Fotos** ficam na tabela `imagens` do Postgres, então entram no mesmo backup. O aparelho as reduz para JPEG de até 800 px, guarda uma cópia para uso offline e envia por `/api/imagens/:id` depois dos dados.
 - **Nada é apagado.** Venda é cancelada, recebimento é anulado, produto e cliente são desativados.
 - **Dinheiro em centavos, quantidade em milésimos**, sempre inteiros.
 - **Uma página só.** A tela fica no endereço (`/?tela=clientes`), então o service worker guarda um HTML e nenhuma navegação depende da rede.

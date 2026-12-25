@@ -10,6 +10,7 @@ import { saldoPorProduto, totalItem } from "@/lib/dominio";
 import { combina, qtd, reais } from "@/lib/formato";
 import { ir } from "@/lib/rota";
 import { cn } from "@/lib/utils";
+import { FotoProduto } from "../foto";
 import { Busca, Cabecalho, Lista, Vazio } from "../comuns";
 
 export function Vender() {
@@ -24,6 +25,7 @@ export function Vender() {
 
   const categorias = [...new Set(dados.produtos.map((p) => p.categoria).filter((c) => c !== null))].sort();
   const visiveis = dados.produtos.filter((p) => (!categoria || p.categoria === categoria) && combina(busca, p.nome, p.codigo, p.categoria));
+  const comFotos = dados.produtos.some((p) => p.imagemId);
   const total = carrinho.itens.reduce((s, i) => s + totalItem(i.precoCentavos, i.quantidade), 0) - carrinho.descontoCentavos;
 
   return (
@@ -55,13 +57,16 @@ export function Vender() {
                   const resta = (dados.saldo.get(p.id) ?? 0) - noPedido;
                   return (
                     <li key={p.id} className={cn("flex items-center", noPedido > 0 && "bg-accent")}>
-                      <button className="min-w-0 flex-1 py-3 pl-4 text-left" onClick={() => somarProduto(p, 1000)} aria-label={`Adicionar ${p.nome}`}>
+                      <button className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left" onClick={() => somarProduto(p, 1000)} aria-label={`Adicionar ${p.nome}`}>
+                        {comFotos && <FotoProduto id={p.imagemId} className="size-14" />}
+                        <span className="min-w-0">
                         <span className="block leading-snug font-semibold">{p.nome}</span>
                         <span className="flex flex-wrap gap-x-3 text-base">
                           <span>{reais(p.precoCentavos)} / {p.unidade}</span>
                           <span className={cn("text-muted-foreground", resta <= 0 && "font-medium text-destructive")}>
                             {resta < 0 ? `faltam ${qtd(-resta)}` : resta === 0 ? "acabou" : `restam ${qtd(resta)}`}
                           </span>
+                        </span>
                         </span>
                       </button>
                       {noPedido > 0 && (

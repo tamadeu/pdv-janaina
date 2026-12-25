@@ -1,10 +1,10 @@
 import "fake-indexeddb/auto";
 import { beforeEach, expect, it } from "vitest";
-import { db, gravar, todas } from "@/lib/db-local";
+import { contarPendentes, db, gravar, todas } from "@/lib/db-local";
 import { cancelarVenda, registrarVenda, salvarCliente, salvarProduto } from "@/lib/operacoes";
 import { aplicarRecebidas, confirmarLote, montarLote } from "@/lib/sync";
 
-const PRODUTO = { nome: "Sal mineral", codigo: null, categoria: null, unidade: "sc", precoCentavos: 12000, custoCentavos: 9000, estoqueMinimo: 0, ativo: true };
+const PRODUTO = { nome: "Sal mineral", codigo: null, categoria: null, unidade: "sc", precoCentavos: 12000, custoCentavos: 9000, estoqueMinimo: 0, imagemId: null, ativo: true };
 const CLIENTE = { nome: "João", propriedade: null, telefone: null, municipio: null, referencia: null, latitude: null, longitude: null, observacao: null, ativo: true };
 const estoque = async (id: string) => (await db.movimentos.where("produtoId").equals(id).toArray()).reduce((s, m) => s + m.quantidade, 0);
 
@@ -52,4 +52,15 @@ it("versão antiga do servidor não apaga a edição local; a nova vence", async
   await aplicarRecebidas({ clientes: [{ ...gravado, nome: "Servidor", atualizadoEm: "2099-01-01T00:00:00.000Z" }] });
   expect((await db.clientes.get(c.id))!.nome).toBe("Servidor");
   expect(await db.pendentes.count()).toBe(0);
+});
+
+it("trocar a foto cria outra imagem; editar sem trocar mantém a atual", async () => {
+  await db.imagens.clear();
+  const p = await salvarProduto(PRODUTO, undefined, 0, new ArrayBuffer(3));
+  expect(await db.imagens.get(p.imagemId!)).toMatchObject({ enviada: 0 });
+  const igual = await salvarProduto({ ...PRODUTO, nome: "Outro", imagemId: p.imagemId }, p);
+  expect(igual.imagemId).toBe(p.imagemId);
+  const trocada = await salvarProduto({ ...PRODUTO, imagemId: p.imagemId }, igual, 0, new ArrayBuffer(4));
+  expect(trocada.imagemId).not.toBe(p.imagemId);
+  expect(await contarPendentes()).toBe(3);
 });

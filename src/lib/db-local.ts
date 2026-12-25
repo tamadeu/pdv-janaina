@@ -13,6 +13,8 @@ class BancoLocal extends Dexie {
   movimentos!: Table<Linhas["movimentos"], string>;
   pagamentos!: Table<Linhas["pagamentos"], string>;
   pendentes!: Table<{ tabela: Tabela; id: string }, [Tabela, string]>;
+  /** `enviada` é 0 ou 1 porque o IndexedDB não indexa booleano. */
+  imagens!: Table<{ id: string; bytes: ArrayBuffer; enviada: 0 | 1 }, string>;
   meta!: Table<{ chave: string; valor: unknown }, string>;
 
   constructor() {
@@ -27,11 +29,17 @@ class BancoLocal extends Dexie {
       pendentes: "[tabela+id]",
       meta: "chave",
     });
+    this.version(2)
+      .stores({ imagens: "id, enviada" })
+      .upgrade((tx) => tx.table("produtos").toCollection().modify((p) => void (p.imagemId ??= null)));
   }
 }
 
 export const db = new BancoLocal();
 export const todas = () => [...TABELAS.map((t) => db.table(t)), db.pendentes];
+
+export const contarPendentes = async () =>
+  (await db.pendentes.count()) + (await db.imagens.where("enviada").equals(0).count());
 
 export async function lerMeta<T>(chave: string, padrao: T): Promise<T> {
   return ((await db.meta.get(chave))?.valor as T) ?? padrao;
