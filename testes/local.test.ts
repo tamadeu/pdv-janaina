@@ -2,8 +2,8 @@ import "fake-indexeddb/auto";
 import { beforeEach, expect, it } from "vitest";
 import { contarPendentes, db, gravar, todas } from "@/lib/db-local";
 import { lerConfiguracao } from "@/lib/configuracao";
-import { esquemas } from "@/lib/dominio";
-import { cancelarVenda, depositarCheque, registrarVenda, salvarCliente, salvarConfiguracao, salvarProduto } from "@/lib/operacoes";
+import { esquemas, listaDeCarga } from "@/lib/dominio";
+import { cancelarVenda, depositarCheque, mudarEncomenda, registrarVenda, salvarEncomenda, salvarCliente, salvarConfiguracao, salvarProduto } from "@/lib/operacoes";
 import { aplicarRecebidas, confirmarLote, montarLote } from "@/lib/sync";
 
 const PRODUTO = { nome: "Sal mineral", codigo: null, categoria: null, unidade: "sc", precoCentavos: 12000, custoCentavos: 9000, estoqueMinimo: 0, imagemId: null, ativo: true };
@@ -95,4 +95,31 @@ it("cheque pré-datado exige cliente", async () => {
   const p = await salvarProduto(PRODUTO);
   const venda = { itens: [{ produtoId: p.id, quantidade: 1000, precoCentavos: 12000 }], clienteId: null, descontoCentavos: 0, recebido: { cheque: 12000 }, parcelas: null, vencimento: null, observacao: null };
   await expect(registrarVenda({ ...venda, chequePara: "2027-02-10" })).rejects.toThrow("cliente que deu o cheque");
+});
+
+it("encomenda não mexe no estoque; entrega parcial deixa o resto; entregar fecha e não repete", async () => {
+  const p = await salvarProduto(PRODUTO, undefined, 10000);
+  const q = await salvarProduto({ ...PRODUTO, nome: "Alface" }, undefined, 5000);
+  const c = await salvarCliente(CLIENTE);
+  const item = (produtoId: string, quantidade: number) => ({ produtoId, quantidade, precoCentavos: 12000 });
+  const e = await salvarEncomenda({ itens: [item(p.id, 4000), item(q.id, 1000)], clienteId: c.id, descontoCentavos: 500, dataEntrega: "2027-01-10", observacao: null });
+  esquemas.encomendas.parse(e);
+  expect(await estoque(p.id)).toBe(10000);
+  expect(listaDeCarga([e], "2027-01-09")).toEqual([]);
+  expect(listaDeCarga([e, { ...e, dataEntrega: "2027-01-05" }], "2027-01-10").map((x) => [x.nome, x.quantidade])).toEqual([["Alface", 2000], ["Sal mineral", 8000]]);
+
+  const entrega = (itens: ReturnType<typeof item>[], manterFalta = true) =>
+    registrarVenda({ itens, clienteId: c.id, descontoCentavos: 0, recebido: { pix: itens.reduce((s, i) => s + (i.quantidade / 1000) * 12000, 0) }, chequePara: null, parcelas: null, vencimento: null, observacao: null, encomenda: { id: e.id, manterFalta } });
+  await entrega([item(p.id, 3000)]);
+  const resto = (await db.encomendas.get(e.id))!;
+  expect(resto).toMatchObject({ entregueEm: null, descontoCentavos: 0 });
+  expect(resto.itens.map((i) => [i.nome, i.quantidade])).toEqual([["Sal mineral", 1000], ["Alface", 1000]]);
+
+  const v = await entrega([item(p.id, 1000)], false);
+  expect(await db.encomendas.get(e.id)).toMatchObject({ vendaId: v.id, entregueEm: v.criadoEm });
+  expect(await estoque(p.id)).toBe(6000);
+  await expect(entrega([item(p.id, 1000)])).rejects.toThrow("já foi entregue");
+  expect(await db.vendas.count()).toBe(2);
+  await mudarEncomenda(e.id, { dataEntrega: "2027-05-05" });
+  expect((await db.encomendas.get(e.id))!.dataEntrega).toBe("2027-01-10");
 });

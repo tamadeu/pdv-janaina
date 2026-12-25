@@ -1,18 +1,19 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { ChevronRight, Minus, Plus, QrCode, Trash2, UserPlus } from "lucide-react";
+import { CalendarClock, ChevronRight, Minus, Plus, QrCode, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { limparCarrinho, mudarCarrinho, mudarItem, useCarrinho } from "@/lib/carrinho";
 import { useConfiguracao } from "@/lib/configuracao";
 import { db } from "@/lib/db-local";
-import { contaDoCliente, fecharConta, montarParcelas, nomeForma, totalItem, type AjusteParcela, type Forma, type Produto } from "@/lib/dominio";
-import { combina, dia, diaMais, lerQuantidade, qtd, reais, textoQuantidade } from "@/lib/formato";
-import { registrarVenda } from "@/lib/operacoes";
+import { contaDoCliente, faltaEntregar, fecharConta, montarParcelas, nomeForma, totalItem, type AjusteParcela, type Forma, type Produto } from "@/lib/dominio";
+import { combina, dataCurta, dia, diaMais, lerQuantidade, qtd, reais, textoQuantidade } from "@/lib/formato";
+import { registrarVenda, salvarEncomenda } from "@/lib/operacoes";
 import { codigoPix } from "@/lib/pix";
 import { abrirGaveta, fecharGaveta, ir, useRota } from "@/lib/rota";
 import { cn } from "@/lib/utils";
@@ -34,7 +35,8 @@ export function Pedido() {
   const [chequePara, setChequePara] = useState(() => dia());
   const [vezes, setVezes] = useState(1);
   const [ajustes, setAjustes] = useState<Record<number, AjusteParcela>>({});
-  const [observacao, setObservacao] = useState("");
+  const [observacao, setObservacao] = useState(carrinho.observacao ?? "");
+  const [manterFalta, setManterFalta] = useState(true);
   const [gravando, setGravando] = useState(false);
   const produtos = useLiveQuery(async () => new Map((await db.produtos.toArray()).map((p) => [p.id, p])), []);
   const cliente = useLiveQuery(async () => {
@@ -45,6 +47,8 @@ export function Pedido() {
     const pagamentos = await db.pagamentos.where("clienteId").equals(c.id).toArray();
     return { ...c, conta: contaDoCliente(vendas, pagamentos, dia()) };
   }, [carrinho.clienteId]);
+
+  const encomenda = useLiveQuery(async () => (carrinho.encomendaId ? ((await db.encomendas.get(carrinho.encomendaId)) ?? null) : null), [carrinho.encomendaId]);
 
   if (!produtos) return <Cabecalho titulo="Pedido" volta={{}} />;
   if (!carrinho.itens.length)
@@ -63,6 +67,7 @@ export function Pedido() {
   const planoErrado = !!plano && (plano.diferenca !== 0 || plano.parcelas.some((p) => p.valorCentavos <= 0));
   const temCheque = (recebido.cheque ?? 0) > 0;
   const precisaCliente = conta.ok && !cliente && (conta.fiado > 0 || (temCheque && !!chequePara));
+  const falta = encomenda ? faltaEntregar(encomenda.itens, carrinho.itens) : [];
   const editando = rota.g === "item" ? carrinho.itens.find((i) => i.produtoId === rota.produto) : undefined;
   const produtoEditado = editando && produtos.get(editando.produtoId);
 
@@ -85,7 +90,7 @@ export function Pedido() {
     if (precisaCliente) return abrirGaveta("cliente");
     setGravando(true);
     try {
-      const venda = await registrarVenda({ ...carrinho, recebido, chequePara: temCheque ? chequePara || null : null, parcelas: plano?.parcelas ?? null, vencimento: vencimento || null, observacao: observacao.trim() || null });
+      const venda = await registrarVenda({ ...carrinho, encomenda: carrinho.encomendaId ? { id: carrinho.encomendaId, manterFalta } : null, recebido, chequePara: temCheque ? chequePara || null : null, parcelas: plano?.parcelas ?? null, vencimento: vencimento || null, observacao: observacao.trim() || null });
       ir({ tela: "venda", id: venda.id, nova: "1" }, { trocar: true });
       limparCarrinho();
     } catch (e) {
@@ -94,10 +99,21 @@ export function Pedido() {
     }
   }
 
+  async function encomendar(dataEntrega: string) {
+    const nova = await salvarEncomenda(
+      { itens: carrinho.itens, clienteId: carrinho.clienteId!, descontoCentavos: carrinho.descontoCentavos, dataEntrega, observacao: observacao.trim() || null },
+      carrinho.encomendaId,
+    );
+    toast.success(`Encomenda guardada para ${dataCurta(dataEntrega)}.`);
+    ir({ tela: "encomenda", id: nova.id }, { trocar: true });
+    limparCarrinho();
+  }
+
   return (
     <>
-      <Cabecalho titulo="Pedido" volta={{}} />
+      <Cabecalho titulo={encomenda ? "Entrega" : "Pedido"} volta={{}} />
       <div className="grid gap-4 px-4">
+        {encomenda && <p className="rounded-lg bg-secondary px-4 py-3">Encomenda para {dataCurta(encomenda.dataEntrega)}. Ajuste o que mudou e finalize para entregar.</p>}
         <button onClick={() => abrirGaveta("cliente")} className="flex min-h-16 items-center gap-3 rounded-lg bg-card px-4 py-2 text-left">
           <span className="min-w-0 flex-1">
             <span className="block text-lg font-semibold">{cliente?.nome ?? "Escolher cliente"}</span>
@@ -201,18 +217,32 @@ export function Pedido() {
           </section>
         )}
 
+        {falta.length > 0 && (
+          <section className="grid gap-3 rounded-lg bg-amarela p-4 text-amarela-tinta">
+            <p><span className="font-semibold">Falta da encomenda: </span>{falta.map((i) => `${qtd(i.quantidade, i.unidade)} de ${i.nome}`).join(", ")}.</p>
+            <label className="flex min-h-11 items-center justify-between gap-3 font-medium">
+              Ao finalizar, deixar o que falta encomendado
+              <Switch checked={manterFalta} onCheckedChange={setManterFalta} />
+            </label>
+          </section>
+        )}
+
         <Campo rotulo="Observação">{(id) => <Textarea id={id} maxLength={2000} value={observacao} onChange={(e) => setObservacao(e.target.value)} />}</Campo>
 
         <Button size="lg" className="h-16" disabled={gravando || !conta.ok || planoErrado} onClick={finalizar}>
           {precisaCliente ? (conta.ok && conta.fiado > 0 ? "Escolher cliente do fiado" : "Escolher cliente do cheque") : "Finalizar venda"}
         </Button>
+        <Button variant="secondary" onClick={() => abrirGaveta(cliente ? "encomenda" : "cliente")}><CalendarClock /> {encomenda ? "Salvar encomenda sem entregar" : cliente ? "Guardar como encomenda" : "Escolher cliente da encomenda"}</Button>
         <Button variant="ghost" className="text-destructive" onClick={() => {
           const guardado = carrinho;
           limparCarrinho();
-          toast("Pedido descartado.", { action: { label: "Desfazer", onClick: () => mudarCarrinho(() => guardado) } });
+          toast(guardado.encomendaId ? "A encomenda continua guardada, sem as mudanças." : "Pedido descartado.", { action: { label: "Desfazer", onClick: () => mudarCarrinho(() => guardado) } });
         }}>Descartar pedido</Button>
       </div>
 
+      <Gaveta nome="encomenda" titulo="Guardar encomenda" descricao={cliente ? `Para ${cliente.nome}` : undefined}>
+        <DataDaEncomenda inicial={encomenda?.dataEntrega} temRecebido={Object.values(recebido).some((v) => v > 0)} onSalvar={encomendar} />
+      </Gaveta>
       <Gaveta nome="cliente" titulo="Cliente do pedido"><EscolherCliente temCliente={!!cliente} /></Gaveta>
       {pix && <Gaveta nome="pix" titulo={`Pix de ${reais(recebido.pix ?? 0)}`} descricao="Confira no seu banco se caiu antes de finalizar a venda."><QrPix codigo={pix} /></Gaveta>}
       <Gaveta nome="desconto" titulo="Desconto" descricao={`Sobre ${reais(subtotal)}`}><Desconto subtotal={subtotal} /></Gaveta>
@@ -276,5 +306,26 @@ function EscolherCliente({ temCliente }: { temCliente: boolean }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+function DataDaEncomenda({ inicial, temRecebido, onSalvar }: { inicial?: string; temRecebido: boolean; onSalvar: (data: string) => Promise<void> }) {
+  const [data, setData] = useState(inicial ?? diaMais(1));
+  const [gravando, setGravando] = useState(false);
+  return (
+    <form className="grid gap-4" onSubmit={async (e) => {
+      e.preventDefault();
+      setGravando(true);
+      try {
+        await onSalvar(data);
+      } catch (erro) {
+        toast.error(erro instanceof Error ? erro.message : "Não foi possível guardar.");
+        setGravando(false);
+      }
+    }}>
+      <Campo rotulo="Entregar em" dica="O estoque só baixa na entrega.">{(id) => <Input id={id} type="date" required value={data} onChange={(e) => setData(e.target.value)} />}</Campo>
+      {temRecebido && <p className="rounded-lg bg-amarela px-4 py-3 text-amarela-tinta">O valor em &ldquo;Recebido agora&rdquo; não vai junto. Se ele pagou um sinal, registre em Receber, na conta do cliente.</p>}
+      <Button size="lg" disabled={!data || gravando}>Guardar encomenda</Button>
+    </form>
   );
 }

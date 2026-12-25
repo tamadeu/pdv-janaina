@@ -31,7 +31,7 @@ export function AvisosNoCelular() {
         <p className="text-muted-foreground">Para receber notificações, adicione o app à tela inicial e abra por lá.</p>
       ) : hora === null ? (
         <>
-          <p className="text-muted-foreground">Uma notificação de manhã, com o que vence hoje e amanhã e os cheques para depositar.</p>
+          <p className="text-muted-foreground">Uma notificação de manhã, com as entregas, os vencimentos e os cheques de hoje e de amanhã.</p>
           <Button type="button" variant="outline" className="bg-card" disabled={ocupado} onClick={() => mudar(7)}><Bell /> Ligar lembretes neste celular</Button>
         </>
       ) : (

@@ -2,8 +2,8 @@ import { useSyncExternalStore } from "react";
 import type { ItemCarrinho } from "./operacoes";
 import type { Produto } from "./dominio";
 
-export type Carrinho = { itens: ItemCarrinho[]; clienteId: string | null; descontoCentavos: number };
-const VAZIO: Carrinho = { itens: [], clienteId: null, descontoCentavos: 0 };
+export type Carrinho = { itens: ItemCarrinho[]; clienteId: string | null; descontoCentavos: number; encomendaId: string | null; observacao: string | null };
+const VAZIO: Carrinho = { itens: [], clienteId: null, descontoCentavos: 0, encomendaId: null, observacao: null };
 const ouvintes = new Set<() => void>();
 let atual: Carrinho | undefined;
 
@@ -23,6 +23,12 @@ export function mudarCarrinho(f: (c: Carrinho) => Carrinho) {
     localStorage.setItem("carrinho", JSON.stringify(atual));
   } catch {}
   ouvintes.forEach((o) => o());
+}
+/** Põe um pedido pronto no carrinho e devolve o que estava lá, para poder desfazer. */
+export function trocarCarrinho(novo: Partial<Carrinho>): Carrinho | null {
+  const anterior = ler();
+  mudarCarrinho(() => ({ ...VAZIO, ...novo }));
+  return anterior.itens.length ? anterior : null;
 }
 export const limparCarrinho = () => mudarCarrinho(() => VAZIO);
 export const useCarrinho = () =>

@@ -1,20 +1,21 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { FileText, MessageCircle, QrCode, Share2 } from "lucide-react";
+import { CalendarClock, FileText, MessageCircle, QrCode, RotateCcw, Share2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useConfiguracao } from "@/lib/configuracao";
 import { db } from "@/lib/db-local";
-import { contaDoCliente, nomeForma, type ParcelaAberta, type Venda } from "@/lib/dominio";
+import { aberta, contaDoCliente, nomeForma, type ParcelaAberta, type Venda } from "@/lib/dominio";
 import { combina, dataCurta, dataHora, dia, hora, qtd, reais, whatsapp } from "@/lib/formato";
 import { cancelarVenda } from "@/lib/operacoes";
 import { codigoPix } from "@/lib/pix";
 import { abatidoPorAvulsos, mandarRecibo, proximaCobranca, textoDoRecibo, type Recibo } from "@/lib/recibo";
 import { abrirGaveta, ir, type Rota } from "@/lib/rota";
 import { cn } from "@/lib/utils";
+import { repetirPedido } from "../repetir";
 import { QrPix } from "../qr-pix";
 import { Busca, Cabecalho, Gaveta, Lista, Vazio } from "../comuns";
 
@@ -26,6 +27,7 @@ export function ListaVendas() {
   const dados = useLiveQuery(async () => ({
     vendas: await db.vendas.orderBy("criadoEm").reverse().toArray(),
     clientes: new Map((await db.clientes.toArray()).map((c) => [c.id, c])),
+    encomendas: (await db.encomendas.toArray()).filter(aberta).length,
   }), []);
   if (!dados) return <Cabecalho titulo="Vendas" />;
   const nome = (v: Venda) => (v.clienteId && dados.clientes.get(v.clienteId)?.nome) || "Sem cliente";
@@ -36,6 +38,7 @@ export function ListaVendas() {
     <>
       <Cabecalho titulo="Vendas" />
       <div className="grid gap-4 px-4">
+        <Button variant="secondary" onClick={() => ir({ tela: "encomendas" })}><CalendarClock /> Encomendas{dados.encomendas > 0 && ` (${dados.encomendas})`}</Button>
         {dados.vendas.length === 0 ? (
           <Vazio titulo="Nenhuma venda ainda" texto="Cada venda finalizada fica guardada aqui, com o recibo para mandar ao cliente."><Button onClick={() => ir({})}>Fazer uma venda</Button></Vazio>
         ) : (
@@ -142,6 +145,7 @@ export function DetalheVenda({ id, nova }: { id: string; nova: boolean }) {
         {pix && <Button size="lg" variant="outline" onClick={() => abrirGaveta("pix")}><QrCode /> Mostrar QR Code do Pix</Button>}
         {nova && <Button size="lg" onClick={() => ir({}, { trocar: true })}>Nova venda</Button>}
         {!venda.canceladaEm && <MandarRecibo recibo={recibo} destaque={!nova} />}
+        {!nova && <Button variant="secondary" onClick={() => repetirPedido(id)}><RotateCcw /> Repetir este pedido</Button>}
         {!venda.canceladaEm && (
           <AlertDialog>
             <AlertDialogTrigger asChild><Button variant="ghost" className="text-destructive">Cancelar venda</Button></AlertDialogTrigger>

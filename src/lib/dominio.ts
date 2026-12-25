@@ -100,6 +100,21 @@ export const esquemas = {
     observacao: texto,
     canceladoEm: instante.nullable(),
   }),
+  // Pedido para entregar depois. Só vira venda, e só mexe no estoque, na entrega.
+  encomendas: z.object({
+    ...base,
+    clienteId: z.uuid(),
+    dataEntrega: z.iso.date(),
+    itens: z
+      .array(z.object({ produtoId: z.uuid(), nome: z.string().min(1).max(200), unidade: z.string().min(1).max(20), quantidade: milesimos.min(1), precoCentavos: centavos }))
+      .min(1)
+      .max(200),
+    descontoCentavos: centavos,
+    observacao: texto,
+    entregueEm: instante.nullable(),
+    vendaId: z.uuid().nullable(),
+    canceladaEm: instante.nullable(),
+  }),
   // Uma linha só, sempre com ID_CONFIGURACAO.
   configuracoes: z.object({
     ...base,
@@ -118,7 +133,7 @@ export const esquemas = {
 
 export type Tabela = keyof typeof esquemas;
 /** Pais antes dos filhos: é a ordem de gravação no Postgres, que tem chaves estrangeiras. */
-export const TABELAS: Tabela[] = ["produtos", "clientes", "vendas", "itens", "movimentos", "pagamentos", "configuracoes"];
+export const TABELAS: Tabela[] = ["produtos", "clientes", "vendas", "itens", "movimentos", "pagamentos", "encomendas", "configuracoes"];
 
 export type Linhas = { [T in Tabela]: z.infer<(typeof esquemas)[T]> };
 export type Produto = Linhas["produtos"];
@@ -127,6 +142,8 @@ export type Venda = Linhas["vendas"];
 export type Item = Linhas["itens"];
 export type Movimento = Linhas["movimentos"];
 export type Pagamento = Linhas["pagamentos"];
+export type Encomenda = Linhas["encomendas"];
+export type ItemEncomenda = Encomenda["itens"][number];
 export type Configuracao = Linhas["configuracoes"];
 
 /** Fixo, para que dois aparelhos editem a mesma linha mesmo criando-a offline. */
@@ -144,6 +161,7 @@ export const mudancasSchema = z.object({
   itens: z.array(esquemas.itens).max(LIMITE).optional(),
   movimentos: z.array(esquemas.movimentos).max(LIMITE).optional(),
   pagamentos: z.array(esquemas.pagamentos).max(LIMITE).optional(),
+  encomendas: z.array(esquemas.encomendas).max(LIMITE).optional(),
   configuracoes: z.array(esquemas.configuracoes).max(LIMITE).optional(),
 });
 export type Mudancas = { [T in Tabela]?: Linhas[T][] };
@@ -151,6 +169,30 @@ export type RespostaSync = { cursor: number; mudancas: Mudancas; mais: boolean }
 
 export const totalItem = (precoCentavos: number, quantidade: number) =>
   Math.round((precoCentavos * quantidade) / 1000);
+
+export const aberta = (e: Encomenda) => !e.entregueEm && !e.canceladaEm;
+export const totalEncomenda = (e: Pick<Encomenda, "itens" | "descontoCentavos">) =>
+  Math.max(0, e.itens.reduce((s, i) => s + totalItem(i.precoCentavos, i.quantidade), 0) - e.descontoCentavos);
+
+/** O que foi encomendado e não está na venda, ou está em quantidade menor. */
+export function faltaEntregar(encomendados: ItemEncomenda[], vendidos: { produtoId: string; quantidade: number }[]) {
+  const levou = new Map(vendidos.map((v) => [v.produtoId, v.quantidade]));
+  return encomendados.map((i) => ({ ...i, quantidade: i.quantidade - (levou.get(i.produtoId) ?? 0) })).filter((i) => i.quantidade > 0);
+}
+
+/** Soma por produto das encomendas em aberto até a data, inclusive as atrasadas. Sem data, todas. */
+export function listaDeCarga(encomendas: Encomenda[], ate?: string) {
+  const carga = new Map<string, { produtoId: string; nome: string; unidade: string; quantidade: number }>();
+  for (const e of encomendas) {
+    if (!aberta(e) || (ate && e.dataEntrega > ate)) continue;
+    for (const i of e.itens) {
+      const c = carga.get(i.produtoId) ?? { produtoId: i.produtoId, nome: i.nome, unidade: i.unidade, quantidade: 0 };
+      c.quantidade += i.quantidade;
+      carga.set(i.produtoId, c);
+    }
+  }
+  return [...carga.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+}
 
 export function saldoPorProduto(movimentos: Pick<Movimento, "produtoId" | "quantidade">[]) {
   const saldo = new Map<string, number>();

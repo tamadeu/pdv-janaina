@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { CalendarClock, MapPin, MessageCircle, Navigation, Pencil, Phone, Plus } from "lucide-react";
+import { CalendarClock, MapPin, MessageCircle, Navigation, Pencil, Phone, Plus, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -12,12 +12,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { mudarCarrinho } from "@/lib/carrinho";
 import { useConfiguracao } from "@/lib/configuracao";
 import { db } from "@/lib/db-local";
-import { contaDoCliente, contasPorCliente, nomeForma, nomeParcela, type Cliente, type Forma } from "@/lib/dominio";
+import { aberta, contaDoCliente, contasPorCliente, nomeForma, nomeParcela, totalEncomenda, type Cliente, type Forma } from "@/lib/dominio";
 import { combina, dataCurta, dataHora, dia, reais, whatsapp } from "@/lib/formato";
 import { anularRecebimento, receberFiado, salvarCliente } from "@/lib/operacoes";
 import { linhaPix } from "@/lib/recibo";
 import { abrirGaveta, fecharGaveta, ir, useRota, voltar } from "@/lib/rota";
 import { cn } from "@/lib/utils";
+import { repetirPedido } from "../repetir";
 import { Busca, Cabecalho, Campo, CampoDinheiro, EscolherForma, Gaveta, Lista, Vazio } from "../comuns";
 
 export function ListaClientes() {
@@ -91,11 +92,13 @@ export function DetalheCliente({ id }: { id: string }) {
     if (!cliente) return null;
     const vendas = await db.vendas.where("clienteId").equals(id).toArray();
     const pagamentos = await db.pagamentos.where("clienteId").equals(id).toArray();
-    return { cliente, vendas, conta: contaDoCliente(vendas, pagamentos, dia()), avulsos: pagamentos.filter((p) => !p.vendaId).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm)) };
+    const encomendas = (await db.encomendas.where("clienteId").equals(id).toArray()).filter(aberta).sort((a, b) => a.dataEntrega.localeCompare(b.dataEntrega));
+    return { cliente, vendas, encomendas, conta: contaDoCliente(vendas, pagamentos, dia()), avulsos: pagamentos.filter((p) => !p.vendaId).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm)) };
   }, [id]);
   const volta = { tela: "clientes" };
   if (!dados) return <><Cabecalho titulo="Cliente" volta={volta} />{dados === null && <p className="px-4">Este cliente não está neste celular.</p>}</>;
-  const { cliente: c, conta, avulsos, vendas } = dados;
+  const { cliente: c, conta, avulsos, vendas, encomendas } = dados;
+  const ultima = vendas.filter((v) => !v.canceladaEm).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm)).at(0);
   const zap = whatsapp(c.telefone);
   const cobranca = `Olá, ${c.nome.split(" ")[0]}! Sua conta comigo está em ${reais(conta.saldo)}.\n\n${conta.abertas.map((a) => `Pedido nº ${a.venda.numero}, de ${dataCurta(dia(new Date(a.venda.criadoEm)))}: ${reais(a.aberto)}${a.parcelas.filter((p) => p.aberto > 0 && p.vencimento).map((p) => (p.total > 1 || !p.numero ? `\n  ${nomeParcela(p)}, até ${dataCurta(p.vencimento!)}: ${reais(p.aberto)}` : ` (até ${dataCurta(p.vencimento!)})`)).join("")}`).join("\n")}${chavePix ? `\n\n${linhaPix(chavePix, titularPix)}` : ""}`;
   const fechadas = vendas.filter((v) => !conta.abertas.some((a) => a.venda.id === v.id)).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
@@ -136,6 +139,20 @@ export function DetalheCliente({ id }: { id: string }) {
         </section>
 
         <Button size="lg" onClick={() => { mudarCarrinho((k) => ({ ...k, clienteId: id })); ir({}); }}>Vender para este cliente</Button>
+        {ultima && <Button variant="secondary" onClick={() => repetirPedido(ultima.id)}><RotateCcw /> Repetir pedido de {dataCurta(dia(new Date(ultima.criadoEm)))}</Button>}
+
+        {encomendas.length > 0 && (
+          <Secao titulo="Encomendas">
+            {encomendas.map((e) => (
+              <li key={e.id}>
+                <button className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left" onClick={() => ir({ tela: "encomenda", id: e.id })}>
+                  <span><span className="block font-semibold">Para {dataCurta(e.dataEntrega)}</span><span className="block text-muted-foreground">{e.itens.map((i) => i.nome).join(", ")}</span></span>
+                  <span className="text-lg font-semibold">{reais(totalEncomenda(e))}</span>
+                </button>
+              </li>
+            ))}
+          </Secao>
+        )}
 
         {conta.abertas.length > 0 && (
           <Secao titulo="Em aberto">

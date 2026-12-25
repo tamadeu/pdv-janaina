@@ -52,10 +52,15 @@ it("agenda e notificação", () => {
   const dados = { vendas: [parcelada], pagamentos: [pago(3000), pago(700, { id: "q", vendaId: "z", forma: "cheque", bomPara: "2027-03-02" })], clientes: [{ id: "c", nome: "Antônio" }] };
   const lista = (hoje: string) => listarCompromissos(dados, hoje);
   expect(lista("2027-03-01").map((c) => [c.tipo, c.data, c.valor])).toEqual([["parcela", "2027-03-01", 3000], ["cheque", "2027-03-02", 700], ["parcela", "2027-04-01", 3000]]);
-  const r = resumoDoDia(lista("2027-03-01"), "2027-03-01")!;
+  const r = resumoDoDia(lista("2027-03-01"), [], "2027-03-01")!;
   expect(r.titulo).toBe("2 vencimentos entre hoje e amanhã");
   expect(r.corpo.replace(/\u00a0/g, " ")).toBe("Antônio: R$ 30,00, vence hoje\nAntônio: R$ 7,00, depositar cheque amanhã");
   // 9/3/2027 é terça e 15/3 é segunda: atraso só é lembrado na segunda.
-  expect(resumoDoDia(lista("2027-03-09"), "2027-03-09")).toBeNull();
-  expect(resumoDoDia(lista("2027-03-15"), "2027-03-15")?.titulo).toBe("Pagamentos em atraso");
+  expect(resumoDoDia(lista("2027-03-09"), [], "2027-03-09")).toBeNull();
+  expect(resumoDoDia(lista("2027-03-15"), [], "2027-03-15")?.titulo).toBe("Pendências em atraso");
+  const junto = resumoDoDia(lista("2027-03-01"), [{ nome: "Bia", data: "2027-03-02" }, { nome: "Leo", data: "2027-02-20" }], "2027-03-01")!;
+  expect(junto.titulo).toBe("1 entrega e 2 vencimentos entre hoje e amanhã");
+  expect(junto.corpo.split("\n")[0]).toBe("Bia: entregar amanhã");
+  expect(junto.corpo).toContain("1 entrega atrasada");
+  expect(resumoDoDia([], [{ nome: "Bia", data: "2027-03-02" }], "2027-03-01")?.tela).toBe("encomendas");
 });

@@ -29,13 +29,13 @@ self.addEventListener("fetch", (e) => {
 });
 
 self.addEventListener("push", (e) => {
-  const { titulo, corpo } = e.data?.json() ?? { titulo: "PDV Janaina", corpo: "" };
-  e.waitUntil(self.registration.showNotification(titulo, { body: corpo, icon: "/icone-192.png", lang: "pt-BR", tag: "vencimentos" }));
+  const { titulo, corpo, tela } = e.data?.json() ?? { titulo: "PDV Janaina", corpo: "" };
+  e.waitUntil(self.registration.showNotification(titulo, { body: corpo, icon: "/icone-192.png", lang: "pt-BR", tag: "vencimentos", data: { tela: tela ?? "vencimentos" } }));
 });
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const destino = "/?tela=vencimentos";
+  const destino = `/?tela=${encodeURIComponent(e.notification.data?.tela ?? "vencimentos")}`;
   e.waitUntil(
     self.clients.matchAll({ type: "window" }).then(async ([aberta]) => {
       if (!aberta) return self.clients.openWindow(destino);

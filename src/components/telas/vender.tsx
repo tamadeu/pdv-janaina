@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { somarProduto, useCarrinho } from "@/lib/carrinho";
 import { db } from "@/lib/db-local";
-import { saldoPorProduto, totalItem } from "@/lib/dominio";
+import { aberta, listaDeCarga, saldoPorProduto, totalItem } from "@/lib/dominio";
 import { combina, dia, qtd, reais } from "@/lib/formato";
 import { ir } from "@/lib/rota";
 import { cn } from "@/lib/utils";
@@ -24,6 +24,8 @@ export function Vender() {
   const dados = useLiveQuery(async () => ({
     produtos: (await db.produtos.toArray()).filter((p) => p.ativo).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
     saldo: saldoPorProduto(await db.movimentos.toArray()),
+    encomendado: new Map(listaDeCarga(await db.encomendas.toArray()).map((c) => [c.produtoId, c.quantidade])),
+    entregas: (await db.encomendas.toArray()).filter((e) => aberta(e) && e.dataEntrega <= dia()).length,
   }), []);
   const urgentes = useLiveQuery(async () => (await lerCompromissos()).filter((c) => c.data <= dia()).length, []) ?? 0;
   const carrinho = useCarrinho();
@@ -38,6 +40,12 @@ export function Vender() {
     <>
       <Cabecalho titulo="Vender" acao={engrenagem} />
       <div className={cn("grid gap-3 px-4", carrinho.itens.length && "pb-20")}>
+        {dados.entregas > 0 && (
+          <button className="flex min-h-12 items-center justify-between rounded-lg bg-secondary px-4 text-left font-medium" onClick={() => ir({ tela: "encomendas" })}>
+            <span>{dados.entregas} {dados.entregas === 1 ? "entrega" : "entregas"} até hoje</span>
+            <span className="underline underline-offset-4">Ver</span>
+          </button>
+        )}
         {urgentes > 0 && (
           <button className="flex min-h-12 items-center justify-between rounded-lg bg-amarela px-4 text-left font-medium text-amarela-tinta" onClick={() => ir({ tela: "vencimentos" })}>
             <span>{urgentes} {urgentes === 1 ? "vencimento" : "vencimentos"} até hoje</span>
@@ -78,6 +86,7 @@ export function Vender() {
                           <span className={cn("text-muted-foreground", resta <= 0 && "font-medium text-destructive")}>
                             {resta < 0 ? `faltam ${qtd(-resta)}` : resta === 0 ? "acabou" : `restam ${qtd(resta)}`}
                           </span>
+                          {dados.encomendado.has(p.id) && <span className="text-muted-foreground">{qtd(dados.encomendado.get(p.id)!)} de encomenda</span>}
                         </span>
                         </span>
                       </button>

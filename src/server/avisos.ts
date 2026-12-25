@@ -1,9 +1,9 @@
 import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { generateVAPIDKeys, sendNotification, WebPushError } from "web-push";
-import { listarCompromissos, resumoDoDia } from "@/lib/compromissos";
-import type { Pagamento, Venda } from "@/lib/dominio";
+import { listarCompromissos, listarEntregas, resumoDoDia } from "@/lib/compromissos";
+import type { Encomenda, Pagamento, Venda } from "@/lib/dominio";
 import { banco } from "./db";
-import { clientes, inscricoes, pagamentos, segredos, vendas } from "./schema";
+import { clientes, encomendas, inscricoes, pagamentos, segredos, vendas } from "./schema";
 
 type Inscricao = typeof inscricoes.$inferSelect;
 
@@ -19,7 +19,7 @@ export async function chavesPush(): Promise<{ publicKey: string; privateKey: str
 }
 
 /** Devolve false quando o aparelho não existe mais (e o esquece). Outras falhas são lançadas. */
-export async function enviarAviso(i: Inscricao, aviso: { titulo: string; corpo: string }) {
+export async function enviarAviso(i: Inscricao, aviso: { titulo: string; corpo: string; tela?: string }) {
   const { publicKey, privateKey } = await chavesPush();
   try {
     await sendNotification({ endpoint: i.endpoint, keys: { p256dh: i.p256dh, auth: i.auth } }, JSON.stringify(aviso), {
@@ -62,7 +62,8 @@ export async function avisarVencimentos(agora = new Date(), enviar = enviarAviso
         pagamentos: JSON.parse(JSON.stringify(await banco().select().from(pagamentos).where(isNull(pagamentos.canceladoEm)))) as Pagamento[],
         clientes: await banco().select({ id: clientes.id, nome: clientes.nome }).from(clientes),
       };
-      const aviso = resumoDoDia(listarCompromissos(dados, hoje), hoje);
+      const abertas = JSON.parse(JSON.stringify(await banco().select().from(encomendas).where(and(isNull(encomendas.entregueEm), isNull(encomendas.canceladaEm))))) as Encomenda[];
+      const aviso = resumoDoDia(listarCompromissos(dados, hoje), listarEntregas(abertas, dados.clientes), hoje);
       if (aviso) await enviar(i, aviso);
     } catch (e) {
       console.error("aviso não enviado, tenta de novo em 5 minutos", e);

@@ -1,4 +1,4 @@
-import { contasPorCliente, type Cliente, type Pagamento, type Venda } from "./dominio";
+import { aberta, contasPorCliente, type Cliente, type Encomenda, type Pagamento, type Venda } from "./dominio";
 import { dataCurta, reais } from "./formato";
 
 /** Algo a cobrar ou a depositar numa data. */
@@ -42,20 +42,34 @@ export function quando(data: string, hoje: string) {
   return dataCurta(data);
 }
 
+export type Entrega = { nome: string; data: string };
+export function listarEntregas(encomendas: Encomenda[], clientes: Pick<Cliente, "id" | "nome">[]): Entrega[] {
+  const nomes = new Map(clientes.map((c) => [c.id, c.nome]));
+  return encomendas.filter(aberta).map((e) => ({ nome: nomes.get(e.clienteId) ?? "Cliente", data: e.dataEntrega })).sort((a, b) => a.data.localeCompare(b.data));
+}
+
+const contar = (n: number, um: string, varios: string) => (n ? `${n} ${n === 1 ? um : varios}` : null);
+
 /**
  * Texto da notificação do dia, ou null se não há o que avisar.
  * Avisa o que é de hoje e de amanhã; os atrasados, só às segundas, para não virar ruído.
  */
-export function resumoDoDia(compromissos: Compromisso[], hoje: string): { titulo: string; corpo: string } | null {
-  const proximos = compromissos.filter((c) => [0, 1].includes(diasAte(c.data, hoje)));
+export function resumoDoDia(compromissos: Compromisso[], entregas: Entrega[], hoje: string): { titulo: string; corpo: string; tela: string } | null {
+  const perto = (c: { data: string }) => [0, 1].includes(diasAte(c.data, hoje));
+  const proximos = compromissos.filter(perto);
+  const entregar = entregas.filter(perto);
+  const entregasAtrasadas = entregas.filter((e) => e.data < hoje).length;
   const atrasados = compromissos.filter((c) => c.data < hoje);
   const segunda = new Date(`${hoje}T12:00:00Z`).getUTCDay() === 1;
-  if (!proximos.length && !(segunda && atrasados.length)) return null;
-  const linhas = proximos.slice(0, 4).map((c) => `${c.nome}: ${reais(c.valor)}, ${c.tipo === "cheque" ? "depositar cheque" : "vence"} ${quando(c.data, hoje)}`);
-  if (proximos.length > 4) linhas.push(`e mais ${proximos.length - 4}`);
+  if (!proximos.length && !entregar.length && !(segunda && atrasados.length + entregasAtrasadas)) return null;
+  const linhas = [
+    ...entregar.map((e) => `${e.nome}: entregar ${quando(e.data, hoje)}`),
+    ...proximos.map((c) => `${c.nome}: ${reais(c.valor)}, ${c.tipo === "cheque" ? "depositar cheque" : "vence"} ${quando(c.data, hoje)}`),
+  ];
+  if (linhas.length > 5) linhas.splice(4, linhas.length, `e mais ${linhas.length - 4}`);
   if (atrasados.length) linhas.push(`${atrasados.length} em atraso, ${reais(atrasados.reduce((s, c) => s + c.valor, 0))}`);
-  const titulo = proximos.length
-    ? `${proximos.length} ${proximos.length === 1 ? "vencimento" : "vencimentos"} entre hoje e amanhã`
-    : "Pagamentos em atraso";
-  return { titulo, corpo: linhas.join("\n") };
+  if (entregasAtrasadas) linhas.push(contar(entregasAtrasadas, "entrega atrasada", "entregas atrasadas")!);
+  const partes = [contar(entregar.length, "entrega", "entregas"), contar(proximos.length, "vencimento", "vencimentos")].filter(Boolean);
+  const titulo = partes.length ? `${partes.join(" e ")} entre hoje e amanhã` : "Pendências em atraso";
+  return { titulo, corpo: linhas.join("\n"), tela: proximos.length || (!entregar.length && atrasados.length) ? "vencimentos" : "encomendas" };
 }

@@ -1,5 +1,5 @@
 import { db, gravar, todas } from "./db-local";
-import { CONFIGURACAO_PADRAO, fecharConta, ID_CONFIGURACAO, totalItem, type Cliente, type Configuracao, type Forma, type Item, type Parcela, type Movimento, type Pagamento, type Produto, type Venda } from "./dominio";
+import { aberta, CONFIGURACAO_PADRAO, faltaEntregar, fecharConta, ID_CONFIGURACAO, totalItem, type Cliente, type Configuracao, type Encomenda, type Forma, type Item, type Parcela, type Movimento, type Pagamento, type Produto, type Venda } from "./dominio";
 
 const novo = () => {
   const agora = new Date().toISOString();
@@ -72,11 +72,15 @@ export async function registrarVenda(entrada: {
   vencimento: string | null;
   /** Só quando o fiado é dividido; substitui `vencimento`. */
   parcelas: Parcela[] | null;
+  /** Encomenda que esta venda entrega. Com `manterFalta`, o que não foi levado continua encomendado. */
+  encomenda?: { id: string; manterFalta: boolean } | null;
   observacao: string | null;
 }): Promise<Venda> {
   if (!entrada.itens.length) throw new Error("Adicione pelo menos um produto.");
   return db.transaction("rw", todas(), async () => {
     const cabecalho = novo();
+    const encomenda = entrada.encomenda ? await db.encomendas.get(entrada.encomenda.id) : undefined;
+    if (entrada.encomenda && (!encomenda || !aberta(encomenda))) throw new Error("Esta encomenda já foi entregue ou cancelada. Descarte o pedido.");
     const produtos = await db.produtos.bulkGet(entrada.itens.map((i) => i.produtoId));
     const itens: Item[] = entrada.itens.map((i, n) => {
       const p = produtos[n];
@@ -105,7 +109,10 @@ export async function registrarVenda(entrada: {
       subtotalCentavos, descontoCentavos: entrada.descontoCentavos, totalCentavos,
       vencimento: parcelas ? parcelas[0].vencimento : conta.fiado > 0 ? entrada.vencimento : null, parcelas, observacao: entrada.observacao, canceladaEm: null,
     };
+    const falta = encomenda && entrada.encomenda?.manterFalta ? faltaEntregar(encomenda.itens, entrada.itens) : [];
     await gravar({
+      // O desconto combinado foi usado nesta entrega.
+      encomendas: !encomenda ? [] : [falta.length ? { ...encomenda, itens: falta, descontoCentavos: 0 } : { ...encomenda, entregueEm: cabecalho.criadoEm, vendaId: venda.id }],
       vendas: [venda],
       itens,
       movimentos: itens.map((i) => ({
@@ -158,4 +165,29 @@ export async function depositarCheque(id: string) {
 export async function desfazerDeposito(id: string) {
   const p = await db.pagamentos.get(id);
   if (p) await gravar({ pagamentos: [{ ...p, depositadoEm: null }] });
+}
+
+type DadosEncomenda = { itens: ItemCarrinho[]; clienteId: string; descontoCentavos: number; dataEntrega: string; observacao: string | null };
+/** Com `id`, muda a encomenda que já existe. */
+export async function salvarEncomenda(dados: DadosEncomenda, id?: string | null): Promise<Encomenda> {
+  if (!dados.itens.length) throw new Error("Adicione pelo menos um produto.");
+  return db.transaction("rw", todas(), async () => {
+    const atual = id ? await db.encomendas.get(id) : undefined;
+    if (id && (!atual || !aberta(atual))) throw new Error("Esta encomenda já foi entregue ou cancelada. Descarte o pedido.");
+    const produtos = await db.produtos.bulkGet(dados.itens.map((i) => i.produtoId));
+    const itens = dados.itens.map((i, n) => {
+      const p = produtos[n];
+      if (!p) throw new Error("Um produto do carrinho não existe mais. Remova e tente de novo.");
+      return { produtoId: p.id, nome: p.nome, unidade: p.unidade, quantidade: i.quantidade, precoCentavos: i.precoCentavos };
+    });
+    if (dados.descontoCentavos > itens.reduce((s, i) => s + totalItem(i.precoCentavos, i.quantidade), 0)) throw new Error("O desconto é maior que o pedido.");
+    const encomenda: Encomenda = { ...(atual ?? { ...novo(), entregueEm: null, vendaId: null, canceladaEm: null }), ...dados, itens };
+    await gravar({ encomendas: [encomenda] });
+    return encomenda;
+  });
+}
+
+export async function mudarEncomenda(id: string, mudanca: Partial<Pick<Encomenda, "dataEntrega" | "canceladaEm">>) {
+  const e = await db.encomendas.get(id);
+  if (e && aberta(e)) await gravar({ encomendas: [{ ...e, ...mudanca }] });
 }

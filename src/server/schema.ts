@@ -109,6 +109,18 @@ export const configuracoes = pgTable("configuracoes", {
   formas: text("formas").array().notNull(),
 }, (t) => [index("configuracoes_seq").on(t.seq)]);
 
+export const encomendas = pgTable("encomendas", {
+  ...base(),
+  clienteId: uuid("cliente_id").notNull().references(() => clientes.id),
+  dataEntrega: date("data_entrega", { mode: "string" }).notNull(),
+  itens: jsonb("itens").$type<{ produtoId: string; nome: string; unidade: string; quantidade: number; precoCentavos: number }[]>().notNull(),
+  descontoCentavos: integer("desconto_centavos").notNull(),
+  observacao: text("observacao"),
+  entregueEm: instante("entregue_em"),
+  vendaId: uuid("venda_id").references(() => vendas.id),
+  canceladaEm: instante("cancelada_em"),
+}, (t) => [index("encomendas_seq").on(t.seq)]);
+
 /** Aparelhos que pediram o lembrete diário. Não sincroniza: é assunto do servidor. */
 export const inscricoes = pgTable("inscricoes", {
   endpoint: text("endpoint").primaryKey(),
